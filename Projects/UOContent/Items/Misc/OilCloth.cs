@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using System;
 using ModernUO.Serialization;
 using Server.Mobiles;
@@ -34,7 +35,10 @@ public partial class OilCloth : Item, IScissorable, IDyable
             return false;
         }
 
-        ScissorHelper(from, new Bandage(), 1);
+        var output = new Bandage();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }

@@ -12,7 +12,7 @@ public class AnimalAI : BaseAI
 
     public override bool DoActionWander()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
             Mobile.Combatant = Mobile.FocusMob;
@@ -40,7 +40,7 @@ public class AnimalAI : BaseAI
 
         if (!WalkMobileRange(combatant, 1, Mobile.RangeFight, Mobile.RangeFight))
         {
-            if (Mobile.GetDistanceToSqrt(combatant) > Mobile.RangePerception + 1)
+            if (Mobile.GetDistanceToSqrt(combatant) > Mobile.CombatPerception + 1)
             {
                 this.DebugSayFormatted($"I cannot find {combatant.Name}");
 
@@ -63,7 +63,7 @@ public class AnimalAI : BaseAI
 
     public override bool DoActionFlee()
     {
-        AcquireFocusMob(Mobile.RangePerception * 2, Mobile.FightMode, true, false, true);
+        AcquireFocusMob(Mobile.ChaseLeashRange, Mobile.FightMode, true, false, true);
 
         Mobile.FocusMob ??= Mobile.Combatant;
 

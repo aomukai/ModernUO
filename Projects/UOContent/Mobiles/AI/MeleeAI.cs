@@ -13,7 +13,7 @@ public class MeleeAI : BaseAI
 
     public override bool DoActionWander()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 
@@ -41,7 +41,7 @@ public class MeleeAI : BaseAI
             return true;
         }
 
-        if (!Mobile.InRange(combatant, Mobile.RangePerception))
+        if (!Mobile.InRange(combatant, Mobile.CombatPerception))
         {
             if (!HandleOutOfRangeCombatant(combatant))
             {
@@ -74,7 +74,7 @@ public class MeleeAI : BaseAI
 
     private bool HandleOutOfRangeCombatant(Mobile combatant)
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             Mobile.Combatant = Mobile.FocusMob;
             Mobile.FocusMob = null;
@@ -103,7 +103,7 @@ public class MeleeAI : BaseAI
             return true;
         }
 
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"My move is blocked, so I am going to attack {Mobile.FocusMob.Name}.");
             Mobile.Combatant = Mobile.FocusMob;
@@ -111,7 +111,7 @@ public class MeleeAI : BaseAI
             return true;
         }
 
-        if (Mobile.GetDistanceToSqrt(combatant) > Mobile.RangePerception + 1)
+        if (Mobile.GetDistanceToSqrt(combatant) > Mobile.CombatPerception + 1)
         {
             this.DebugSayFormatted($"I cannot find {combatant.Name}, so my guard is up.");
             Action = ActionType.Guard;
@@ -124,7 +124,7 @@ public class MeleeAI : BaseAI
 
     public override bool DoActionGuard()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 

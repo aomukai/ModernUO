@@ -173,7 +173,7 @@ public partial class Key : Item
 
     public bool UseOn(Mobile from, ILockable o)
     {
-        if (o.KeyValue != KeyValue)
+        if (o is LockableContainer { IsWorldLootChest: true } || o.KeyValue != KeyValue)
         {
             return false;
         }

@@ -11,6 +11,12 @@ namespace Server.Items
         {
         }
 
+        public override void GetProperties(IPropertyList list)
+        {
+            base.GetProperties(list);
+            Server.Mobiles.ClassCombatHooks.DaggerProperties?.Invoke(this, list);
+        }
+
         public override double DefaultWeight => 1.0;
 
         public override WeaponAbility PrimaryAbility => WeaponAbility.InfectiousStrike;

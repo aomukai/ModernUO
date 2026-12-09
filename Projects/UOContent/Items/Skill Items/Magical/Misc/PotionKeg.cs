@@ -144,7 +144,7 @@ public partial class PotionKeg : Item
 
     public override bool OnDragDrop(Mobile from, Item item)
     {
-        if (item is not BasePotion pot)
+        if (item is not BasePotion { CanPourIntoKeg: true } pot)
         {
             from.SendLocalizedMessage(502232); // The keg is not designed to hold that type of object.
             return false;

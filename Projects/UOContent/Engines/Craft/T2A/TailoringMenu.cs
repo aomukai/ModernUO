@@ -92,7 +92,7 @@ public class TailoringMenu : ItemListMenu
     };
 
     private TailoringMenu(Mobile from, BaseTool tool, Category category, int hue = -1)
-        : base(GetQuestion(category), BuildFilteredEntries(from, category))
+        : base(GetQuestion(category), BuildFilteredEntries(from, category), WorkshopMenuId)
     {
         _tool = tool;
         _category = category;

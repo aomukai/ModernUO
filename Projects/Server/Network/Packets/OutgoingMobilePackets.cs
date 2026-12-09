@@ -711,5 +711,7 @@ public static class OutgoingMobilePackets
 
         writer.WritePacketLength();
         ns.Send(writer.Span);
+        beheld.SendAppearanceTo(ns);
+        Notoriety.SendNameStyle?.Invoke(ns, beholder, beheld);
     }
 }

@@ -215,7 +215,13 @@ public partial class BaseQuiver : Container, ICraftable, IAosItem
 
     public override void GetProperties(IPropertyList list)
     {
+        if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+        {
+            return;
+        }
+
         base.GetProperties(list);
+
 
         if (_crafter != null)
         {

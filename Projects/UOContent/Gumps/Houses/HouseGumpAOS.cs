@@ -1446,6 +1446,11 @@ namespace Server.Gumps
                         {
                             case 0: // Demolish
                                 {
+                                    if (isOwner && HousingContentHooks.DemolitionRequested?.Invoke(from, _house) == true)
+                                    {
+                                        break;
+                                    }
+
                                     if (isOwner && _house.MovingCrate == null && _house.InternalizedVendors.Count == 0)
                                     {
                                         if (!Guild.NewGuildSystem && _house.FindGuildstone() != null)

@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Network;
@@ -7,14 +6,9 @@ using Server.Targeting;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class DecorativeShield : Item, IAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class DecorativeShield : Item, IAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public DecorativeShield(int itemID = 0x156C) : base(itemID) => Movable = false;
 
@@ -34,24 +28,11 @@ public partial class DecorativeShield : Item, IAddon, IRewardItem
     }
 
     public Item Deed =>
-        new DecorativeShieldDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new DecorativeShieldDeed();
 
     public bool CouldFit(IPoint3D p, Map map) =>
         map?.CanFit(p.X, p.Y, p.Z, ItemData.Height) == true &&
         (FacingSouth && BaseAddon.IsWall(p.X, p.Y - 1, p.Z, map) || BaseAddon.IsWall(p.X - 1, p.Y, p.Z, map));
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Core.ML && _isRewardItem)
-        {
-            list.Add(1076220); // 4th Year Veteran Reward
-        }
-    }
 
     public override void OnDoubleClick(Mobile from)
     {
@@ -73,39 +54,24 @@ public partial class DecorativeShield : Item, IAddon, IRewardItem
             from.SendLocalizedMessage(1049784);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class DecorativeShieldDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class DecorativeShieldDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public DecorativeShieldDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
     public override double DefaultWeight => 1.0;
     public override int LabelNumber => 1049771; // deed for a decorative shield wall hanging
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076220); // 4th Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             DecorativeShieldGump.DisplayTo(from, this);
@@ -276,7 +242,6 @@ public partial class DecorativeShieldDeed : Item, IRewardItem
 
                 house.Addons.Add(shield);
 
-                shield.IsRewardItem = _shield.IsRewardItem;
                 shield.MoveToWorld(p3d, map);
 
                 _shield.Delete();
@@ -328,7 +293,10 @@ public partial class DecorativeShieldDeed : Item, IRewardItem
 
             public override void OnResponse(NetState sender, in RelayInfo info)
             {
-                if (_shield?.Deleted != false || _house == null)
+                var from = sender.Mobile;
+                if (_shield?.Deleted != false || !_shield.IsChildOf(from.Backpack) ||
+                    _house?.IsOwner(from) != true || _house.Deleted || _house.Map != from.Map ||
+                    BaseHouse.FindHouseAt(from) != _house || info.ButtonID != (int)Buttons.East && info.ButtonID != (int)Buttons.South)
                 {
                     return;
                 }
@@ -349,7 +317,6 @@ public partial class DecorativeShieldDeed : Item, IRewardItem
                 {
                     _house.Addons.Add(shield);
 
-                    shield.IsRewardItem = _shield.IsRewardItem;
                     shield.MoveToWorld(_location, sender.Mobile.Map);
 
                     _shield.Delete();
@@ -363,5 +330,10 @@ public partial class DecorativeShieldDeed : Item, IRewardItem
                 East
             }
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

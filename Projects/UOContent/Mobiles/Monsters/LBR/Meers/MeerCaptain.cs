@@ -114,7 +114,7 @@ namespace Server.Mobiles
                 PlaySound(0x1E9);
             }
 
-            if (Core.Now >= m_NextAbilityTime)
+            if (Core.Now >= m_NextAbilityTime && ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false)
             {
                 m_NextAbilityTime = Core.Now + TimeSpan.FromSeconds(Utility.RandomMinMax(10, 15));
 

@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -314,10 +315,12 @@ namespace Server.Mobiles
 
         private void OnTeamChange(int oldValue, int newValue) => OnTeamChange();
 
-        [SerializableField(6)]
+        [SerializableField(6, fieldChanged: nameof(OnFightModeChanged))]
         [SaveFlag(nameof(ShouldSerializeFightMode), nameof(FightModeDefaultValue))]
         [SerializedCommandProperty(AccessLevel.GameMaster)]
         private FightMode _fightMode;
+
+        private void OnFightModeChanged(FightMode oldValue, FightMode newValue) => Delta(MobileDelta.Noto);
 
         private bool ShouldSerializeFightMode() => _fightMode != FightMode.Closest;
 
@@ -965,7 +968,8 @@ namespace Server.Mobiles
         public virtual bool ReduceSpeedWithDamage => true;
         public virtual bool IsSubdued => SubdueBeforeTame && Hits < HitsMax / 10;
 
-        public virtual bool Commandable => true;
+        public virtual bool Commandable => ClassCombatHooks.PersistentMinion?.Invoke(this) != true
+                                           && ClassMountHooks.Managed?.Invoke(this) != true;
 
         public virtual Poison HitPoison => null;
         public virtual double HitPoisonChance => 0.5;
@@ -1039,18 +1043,37 @@ namespace Server.Mobiles
         public virtual bool AlwaysAttackable => false;
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public override int HitsMax =>
-            HitsMaxSeed <= 0 ? Str : Math.Clamp(HitsMaxSeed + GetStatOffset(StatType.Str), 1, 65000);
+        public override int HitsMax
+        {
+            get
+            {
+                var maximum = HitsMaxSeed <= 0 ? Str : Math.Clamp(HitsMaxSeed + GetStatOffset(StatType.Str), 1, 65000);
+                return ClassCombatHooks.CreatureResourceMaximum?.Invoke(this, 0, maximum) ?? maximum;
+            }
+        }
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public override int StamMax =>
-            StamMaxSeed <= 0 ? Dex : Math.Clamp(StamMaxSeed + GetStatOffset(StatType.Dex), 1, 65000);
+        public override int StamMax
+        {
+            get
+            {
+                var maximum = StamMaxSeed <= 0 ? Dex : Math.Clamp(StamMaxSeed + GetStatOffset(StatType.Dex), 1, 65000);
+                return ClassGearHooks.StaminaMaximum?.Invoke(this, maximum) ?? maximum;
+            }
+        }
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public override int ManaMax =>
-            ManaMaxSeed <= 0 ? Int : Math.Clamp(ManaMaxSeed + GetStatOffset(StatType.Int), 1, 65000);
+        public override int ManaMax
+        {
+            get
+            {
+                var maximum = ManaMaxSeed <= 0 ? Int : Math.Clamp(ManaMaxSeed + GetStatOffset(StatType.Int), 1, 65000);
+                return ClassCombatHooks.CreatureResourceMaximum?.Invoke(this, 2, maximum) ?? maximum;
+            }
+        }
 
         public virtual bool CanOpenDoors => !Body.IsAnimal && !Body.IsSea;
+        public virtual bool WandersWhileGuarding => true;
 
         public virtual bool CanMoveOverObstacles => Core.AOS || Body.IsMonster;
 
@@ -1086,12 +1109,16 @@ namespace Server.Mobiles
         [CommandProperty(AccessLevel.GameMaster)]
         public Mobile FocusMob { get; set; }
 
+        private int PetCombatRangeBonus => Controlled ? ClassCombatHooks.PetCombatRangeBonus?.Invoke(this) ?? 0 : 0;
+
+        internal int CombatPerception => RangePerception + PetCombatRangeBonus;
+
         /// <summary>
         /// How far a chase may stretch before the creature gives up its combatant. Between
         /// RangePerception and this leash it keeps chasing but may switch to closer targets.
         /// </summary>
         [CommandProperty(AccessLevel.GameMaster)]
-        public virtual int ChaseLeashRange => RangePerception * 2;
+        public virtual int ChaseLeashRange => RangePerception * 2 + PetCombatRangeBonus;
 
         // Herded creatures walk at a fixed standard pace regardless of their own speed
         // (RunUO's forced 0.3, without its TransformMoveDelay inflation to 0.6).
@@ -1355,12 +1382,36 @@ namespace Server.Mobiles
             Combatant == null &&
             !Controlled && !Summoned && !BardPacified &&
             FightMode != FightMode.None && FightMode != FightMode.Aggressor &&
-            InRange(m.Location, AcquireOnApproachRange) &&
+            InRange(m.Location, AcquisitionRangeFor(m, AcquireOnApproachRange)) &&
             IsEnemy(m) && CanBeHarmful(m, false);
+
+        internal int AcquisitionRangeFor(Mobile target, int range)
+        {
+            if (range <= 1 || target is not PlayerMobile player || player.Race != Race.Elf
+                || !Core.ML || Controlled || Summoned || this is BaseVendor
+                || Combatant == target || target.Combatant == this)
+            {
+                return range;
+            }
+
+            foreach (var entry in Aggressors)
+                if (entry.Attacker == target)
+                    return range;
+            foreach (var entry in Aggressed)
+                if (entry.Defender == target)
+                    return range;
+
+            return Math.Max(1, range - 3);
+        }
 
         public virtual bool ReacquireOnMovement => false;
 
         public static bool Summoning { get; set; }
+
+        public override bool Alive => ClassLootHooks.IsRetainedOriginal?.Invoke(this) != true && base.Alive;
+
+        // Source-controlled temporary actors own their frame-based lifetime.
+        public virtual bool UsesNativeSummonTimer => true;
 
         public virtual bool IsDispellable => Summoned && !IsAnimatedDead;
 
@@ -1390,11 +1441,16 @@ namespace Server.Mobiles
         public virtual TimeSpan BondingDelay => TimeSpan.FromDays(7.0);
         public virtual TimeSpan BondingAbandonDelay => TimeSpan.FromDays(1.0);
 
-        public override bool CanRegenHits => !IsDeadPet && !Summoned && base.CanRegenHits;
-        public override bool CanRegenStam => !IsParagon && !IsDeadPet && base.CanRegenStam;
-        public override bool CanRegenMana => !IsDeadPet && base.CanRegenMana;
+        public override bool CanRegenHits => !IsDeadPet && !Summoned && base.CanRegenHits
+            && ClassGearHooks.CanRegenerateHits?.Invoke(this) != false;
+        public override bool CanRegenStam => !IsParagon && !IsDeadPet && base.CanRegenStam
+            && ClassGearHooks.CanRegenerateStamina?.Invoke(this) != false;
+        public override bool CanRegenMana => !IsDeadPet && base.CanRegenMana
+            && ClassGearHooks.CanRegenerateMana?.Invoke(this) != false;
 
         public override bool IsDeadBondedPet => IsDeadPet;
+
+        public override bool KeepsItemsOnDeath => ClassMercenaryHooks.KeepEquipment?.Invoke(this) == true || base.KeepsItemsOnDeath;
 
         [CommandProperty(AccessLevel.GameMaster)]
         public Spawner MySpawner => Spawner as Spawner;
@@ -1683,6 +1739,10 @@ namespace Server.Mobiles
 
         public virtual bool IsEnemy(Mobile m)
         {
+            if (ClassCombatHooks.CreatureEnemy?.Invoke(this, m) is { } enemy)
+            {
+                return enemy;
+            }
             if (OppositionGroup?.IsEnemy(this, m) == true)
             {
                 return true;
@@ -1721,7 +1781,7 @@ namespace Server.Mobiles
                 return true;
             }
 
-            if (_team != c.Team || FightMode == FightMode.Evil && m.Karma < 0 || c.FightMode == FightMode.Evil && Karma < 0)
+            if (_team != c.Team)
             {
                 return true;
             }
@@ -1898,11 +1958,16 @@ namespace Server.Mobiles
 
         public override void OnBeforeSpawn(Point3D location, Map m)
         {
-            if (Paragon.CheckConvert(this, location, m))
+            if (ClassMapHooks.ParagonSpawning is { } rollParagon)
+            {
+                rollParagon(this, m);
+            }
+            else if (Paragon.CheckConvert(this, location, m))
             {
                 IsParagon = true;
             }
 
+            ClassMapHooks.CreatureSpawning?.Invoke(this, location, m);
             base.OnBeforeSpawn(location, m);
         }
 
@@ -2005,10 +2070,12 @@ namespace Server.Mobiles
             var feathers = Feathers;
             var wool = Wool;
             var meat = Meat;
-            var hides = Hides;
+            var skinning = ClassFoodHooks.Skinning?.Invoke(from, this, corpse);
+            var (hides, hideType) = skinning ?? (Hides, HideType);
             var scales = Scales;
 
-            if (feathers == 0 && wool == 0 && meat == 0 && hides == 0 && scales == 0 || Summoned || IsBonded ||
+            if (feathers == 0 && wool == 0 && meat == 0 && hides == 0 && scales == 0
+                && ClassFoodHooks.ExtraCarvable?.Invoke(this) != true || Summoned || IsBonded ||
                 corpse.Animated)
             {
                 if (corpse.Animated)
@@ -2022,16 +2089,10 @@ namespace Server.Mobiles
             }
             else
             {
-                if (Core.ML && from.Race == Race.Human)
-                {
-                    hides = (int)Math.Ceiling(hides * 1.1); // 10% bonus only applies to hides, ore & logs
-                }
-
                 if (corpse.Map == Map.Felucca)
                 {
                     feathers *= 2;
                     wool *= 2;
-                    hides *= 2;
 
                     if (Core.ML)
                     {
@@ -2039,6 +2100,11 @@ namespace Server.Mobiles
                         scales *= 2;
                     }
                 }
+
+                var foodBonus = ClassFoodHooks.CarveBonus?.Invoke(from, corpse) ?? 0;
+                if (meat > 0) { meat += foodBonus; }
+                if (feathers > 0) { feathers += foodBonus; }
+                ClassFoodHooks.ExtraCarved?.Invoke(from, this, corpse);
 
                 new Blood(0x122D).MoveToWorld(corpse.Location, corpse.Map);
 
@@ -2072,57 +2138,10 @@ namespace Server.Mobiles
                     from.SendLocalizedMessage(500467); // You carve some meat, which remains on the corpse.
                 }
 
-                if (hides != 0)
+                if (hides > 0)
                 {
-                    var holding = from.Weapon as Item;
-
-                    if (Core.AOS && holding is SkinningKnife)
-                    {
-                        var leather = HideType switch
-                        {
-                            HideType.Regular => (Item)new Leather(hides),
-                            HideType.Spined  => new SpinedLeather(hides),
-                            HideType.Horned  => new HornedLeather(hides),
-                            HideType.Barbed  => new BarbedLeather(hides),
-                            _                => null
-                        };
-
-                        if (leather != null)
-                        {
-                            if (!from.PlaceInBackpack(leather))
-                            {
-                                corpse.DropItem(leather);
-                                from.SendLocalizedMessage(500471); // You skin it, and the hides are now in the corpse.
-                            }
-                            else
-                            {
-                                from.SendLocalizedMessage(
-                                    1073555
-                                ); // You skin it and place the cut-up hides in your backpack.
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if (HideType == HideType.Regular)
-                        {
-                            corpse.DropItem(new Hides(hides));
-                        }
-                        else if (HideType == HideType.Spined)
-                        {
-                            corpse.DropItem(new SpinedHides(hides));
-                        }
-                        else if (HideType == HideType.Horned)
-                        {
-                            corpse.DropItem(new HornedHides(hides));
-                        }
-                        else if (HideType == HideType.Barbed)
-                        {
-                            corpse.DropItem(new BarbedHides(hides));
-                        }
-
-                        from.SendLocalizedMessage(500471); // You skin it, and the hides are now in the corpse.
-                    }
+                    DropCarvedHides(from, corpse, hides, hideType, foodBonus,
+                        !skinning.HasValue && Core.AOS && from.Weapon is SkinningKnife);
                 }
 
                 if (scales != 0)
@@ -2182,6 +2201,49 @@ namespace Server.Mobiles
                 {
                     from.CriminalAction(true);
                 }
+            }
+        }
+
+        internal static void DropCarvedHides(Mobile from, Corpse corpse, int amount, HideType hideType, int foodBonus,
+            bool cutLeather = false)
+        {
+            if (Core.ML && from.Race == Race.Human)
+            {
+                amount = (int)Math.Ceiling(amount * 1.1);
+            }
+
+            if (corpse.Map == Map.Felucca)
+            {
+                amount *= 2;
+            }
+
+            amount += foodBonus;
+            Item hides = (hideType, cutLeather) switch
+            {
+                (HideType.Regular, true) => new Leather(amount),
+                (HideType.Spined, true) => new SpinedLeather(amount),
+                (HideType.Horned, true) => new HornedLeather(amount),
+                (HideType.Barbed, true) => new BarbedLeather(amount),
+                (HideType.Regular, false) => new Hides(amount),
+                (HideType.Spined, false) => new SpinedHides(amount),
+                (HideType.Horned, false) => new HornedHides(amount),
+                (HideType.Barbed, false) => new BarbedHides(amount),
+                _ => null
+            };
+
+            if (hides == null)
+            {
+                return;
+            }
+
+            if (cutLeather && from.PlaceInBackpack(hides))
+            {
+                from.SendLocalizedMessage(1073555); // You skin it and place the cut-up hides in your backpack.
+            }
+            else
+            {
+                corpse.DropItem(hides);
+                from.SendLocalizedMessage(500471); // You skin it, and the hides are now in the corpse.
             }
         }
 
@@ -2495,7 +2557,7 @@ namespace Server.Mobiles
                 NameHue = -1;
             }
 
-            if (_summoned)
+            if (_summoned && UsesNativeSummonTimer && ClassCombatHooks.PersistentMinion?.Invoke(this) != true)
             {
                 new UnsummonTimer(this, _summonEnd - Core.Now).Start();
             }
@@ -2525,6 +2587,7 @@ namespace Server.Mobiles
 
         public virtual bool OnGoldGiven(Mobile from, Gold dropped)
         {
+            if (TradeSkillHooks.TrainingPayment?.Invoke(this, from, dropped) is { } payment) { return payment; }
             if (CheckTeachingMatch(from))
             {
                 if (Teach(m_Teaching, from, dropped.Amount, true))
@@ -2659,6 +2722,11 @@ namespace Server.Mobiles
 
         public override bool Move(Direction d)
         {
+            if (ClassCombatHooks.CreatureMovementAllowed?.Invoke(this) == false || ClassCombatHooks.CreatureRecoveryRemaining?.Invoke(this) > 0)
+            {
+                return false;
+            }
+
             if (!base.Move(d))
             {
                 return false;
@@ -2808,8 +2876,11 @@ namespace Server.Mobiles
             }
         }
 
+        public override bool CheckShove(Mobile shoved) => ClassCombatHooks.PassThrough?.Invoke(this, shoved) == true || base.CheckShove(shoved);
+
         public override bool OnMoveOver(Mobile m)
         {
+            if (ClassCombatHooks.PassThrough?.Invoke(this, m) == true) { return true; }
             if (m is BaseCreature creature && !creature.Controlled)
             {
                 return !Alive || !creature.Alive || IsDeadBondedPet || creature.IsDeadBondedPet ||
@@ -2833,6 +2904,9 @@ namespace Server.Mobiles
         public override void GetContextMenuEntries(Mobile from, ref PooledRefList<ContextMenuEntry> list)
         {
             base.GetContextMenuEntries(from, ref list);
+            if (ClassMountHooks.ContextEntries?.Invoke(this, from, ref list) == true)
+                return;
+            ClassMercenaryHooks.ContextEntries?.Invoke(this, from, ref list);
 
             if (Commandable)
             {
@@ -2859,6 +2933,7 @@ namespace Server.Mobiles
                     if (skill?.Base >= 60.0 && CheckTeach(skill.SkillName, from))
                     {
                         var toTeach = skill.BaseFixedPoint / 3;
+                        if (TradeSkillHooks.Independent(from)) { toTeach = Math.Min(300, toTeach); }
 
                         if (toTeach > 420)
                         {
@@ -2877,6 +2952,7 @@ namespace Server.Mobiles
 
         public override void OnSpeech(SpeechEventArgs e)
         {
+            ClassMercenaryHooks.Conversation?.Invoke(this, e.Mobile, e.Speech);
             var speechType = SpeechType;
 
             if (speechType?.OnSpeech(this, e.Mobile, e.Speech) == true)
@@ -3046,6 +3122,7 @@ namespace Server.Mobiles
 
         protected override void OnMapChange(Map oldMap)
         {
+            ClassCombatHooks.OccupancyChanged?.Invoke(this);
             CheckAIActive();
 
             base.OnMapChange(oldMap);
@@ -3053,6 +3130,7 @@ namespace Server.Mobiles
 
         protected override void OnLocationChange(Point3D oldLocation)
         {
+            ClassCombatHooks.OccupancyChanged?.Invoke(this);
             CheckAIActive();
 
             base.OnLocationChange(oldLocation);
@@ -3077,9 +3155,10 @@ namespace Server.Mobiles
             SpeechType?.OnMovement(this, m, oldLocation);
 
             // Notice sound
+            int noticeRange = AcquisitionRangeFor(m, 18);
             if ((!m.Hidden || m.AccessLevel == AccessLevel.Player) && m.Player && FightMode != FightMode.Aggressor &&
                 FightMode != FightMode.None && Combatant == null && !Controlled && !Summoned && !BardPacified &&
-                InRange(m.Location, 18) && !InRange(oldLocation, 18))
+                InRange(m.Location, noticeRange) && !InRange(oldLocation, noticeRange))
             {
                 if (Body.IsMonster)
                 {
@@ -3152,6 +3231,14 @@ namespace Server.Mobiles
             base.OnDoubleClick(from);
         }
 
+        public override void GetProperties(IPropertyList list)
+        {
+            base.GetProperties(list);
+            ClassCombatHooks.CreatureTooltipProperties?.Invoke(this, list);
+        }
+
+        protected virtual bool ShowBondedLabel => true;
+
         public override void AddNameProperties(IPropertyList list)
         {
             base.AddNameProperties(list);
@@ -3183,7 +3270,10 @@ namespace Server.Mobiles
                 // Deliberate: show only (bonded), never (bonded) and (tame) together.
                 if (IsBonded)
                 {
-                    list.Add(1049608); // (bonded)
+                    if (ShowBondedLabel)
+                    {
+                        list.Add(1049608); // (bonded)
+                    }
                 }
                 else
                 {
@@ -3194,7 +3284,7 @@ namespace Server.Mobiles
 
         public override void OnSingleClick(Mobile from)
         {
-            if (Controlled && Commandable)
+            if (Controlled && Commandable && (Summoned || !IsBonded || ShowBondedLabel))
             {
                 int number;
 
@@ -3306,7 +3396,12 @@ namespace Server.Mobiles
             speechType?.OnDeath(this);
             ReceivedHonorContext?.OnTargetKilled();
 
-            return base.OnBeforeDeath();
+            var allowed = base.OnBeforeDeath();
+            if (allowed)
+            {
+                ClassLootHooks.BeforeDeath?.Invoke(this);
+            }
+            return allowed;
         }
 
         public int ComputeBonusDamage(in ValueLinkList<DamageEntry> list, Mobile m)
@@ -3493,6 +3588,7 @@ namespace Server.Mobiles
                 Mana = 0;
 
                 IsDeadPet = true;
+                ClassCombatHooks.OccupancyChanged?.Invoke(this);
                 IssueOrder(OrderType.Follow, null, ControlMaster);
 
                 ProcessDelta();
@@ -3545,16 +3641,9 @@ namespace Server.Mobiles
 
             if (!Summoned && !NoKillAwards)
             {
-                var (totalFame, totalKarma) = Titles.ComputeKillAwards(this, Map);
-
                 var list = GetLootingRights(DamageEntries, HitsMax);
-                using var titles = PooledRefList<Mobile>.Create();
-                var fame = PooledRefList<int>.Create();
-                var karma = PooledRefList<int>.Create();
-
                 var givenQuestKill = false;
                 var givenFactionKill = false;
-                var givenToTKill = false;
 
                 for (var i = 0; i < list.Count; ++i)
                 {
@@ -3565,66 +3654,12 @@ namespace Server.Mobiles
                         continue;
                     }
 
-                    if (!Core.UOR)
-                    {
-                        var killer = LastKiller is BaseCreature bc ? bc.GetDamageMaster(this) : LastKiller;
-
-                        if (ds.m_Mobile == killer)
-                        {
-                            titles.Add(ds.m_Mobile);
-                            fame.Add(totalFame);
-                            karma.Add(totalKarma);
-                        }
-                    }
-                    else if (Engines.PartySystem.Party.Get(ds.m_Mobile) is { } party)
-                    {
-                        var divedFame = totalFame / party.Members.Count;
-                        var divedKarma = totalKarma / party.Members.Count;
-
-                        for (var j = 0; j < party.Members.Count; ++j)
-                        {
-                            var info = party.Members[j];
-
-                            if (info?.Mobile != null)
-                            {
-                                var index = titles.IndexOf(info.Mobile);
-
-                                if (index == -1)
-                                {
-                                    titles.Add(info.Mobile);
-                                    fame.Add(divedFame);
-                                    karma.Add(divedKarma);
-                                }
-                                else
-                                {
-                                    fame[index] += divedFame;
-                                    karma[index] += divedKarma;
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        titles.Add(ds.m_Mobile);
-                        fame.Add(totalFame);
-                        karma.Add(totalKarma);
-                    }
-
                     OnKilledBy(ds.m_Mobile);
 
                     if (!givenFactionKill)
                     {
                         givenFactionKill = true;
                         Faction.HandleDeath(this, ds.m_Mobile);
-                    }
-
-                    var region = ds.m_Mobile.Region;
-
-                    if (!givenToTKill && (Map == Map.Tokuno || region.IsPartOf("Yomotsu Mines") ||
-                                          region.IsPartOf("Fan Dancer's Dojo")))
-                    {
-                        givenToTKill = true;
-                        TreasuresOfTokuno.HandleKill(this, ds.m_Mobile);
                     }
 
                     if (ds.m_Mobile is PlayerMobile pm)
@@ -3649,19 +3684,25 @@ namespace Server.Mobiles
                     }
                 }
 
-                for (var i = 0; i < titles.Count; ++i)
-                {
-                    Titles.AwardFame(titles[i], fame[i], true);
-                    Titles.AwardKarma(titles[i], karma[i], true);
-                }
-
-                fame.Dispose();
-                karma.Dispose();
             }
 
-            base.OnDeath(c);
+            // The base death handler deletes NPCs and clears their ownership.
+            ClassLootHooks.CreatureDied?.Invoke(this, c);
+            var preserveCorpse = ClassLootHooks.PreserveCorpse?.Invoke(this, c) == true;
+            if (ClassLootHooks.RetainOriginal?.Invoke(this, c) == true)
+            {
+                var sound = GetDeathSound();
+                if (sound >= 0)
+                {
+                    Effects.PlaySound(c.Location, c.Map, sound);
+                }
+            }
+            else
+            {
+                base.OnDeath(c);
+            }
 
-            if (DeleteCorpseOnDeath)
+            if (DeleteCorpseOnDeath && !preserveCorpse)
             {
                 c.Delete();
             }
@@ -3716,6 +3757,11 @@ namespace Server.Mobiles
 
         public override bool CanBeHarmful(Mobile target, bool message, bool ignoreOurBlessedness)
         {
+            if (ClassMountHooks.Managed?.Invoke(this) == true || ClassCombatHooks.TargetAllowed?.Invoke(this, target) == false)
+            {
+                return false;
+            }
+
             if (target is BaseFactionGuard)
             {
                 return false;
@@ -3742,7 +3788,7 @@ namespace Server.Mobiles
         }
 
         public override bool CanBeRenamedBy(Mobile from) =>
-            from == ControlMaster && !from.Region.IsPartOf<JailRegion>() ||
+            from == ControlMaster && !from.Region.IsPartOf<JailRegion>() && ClassMountHooks.RenameAllowed?.Invoke(this, from) != false ||
             base.CanBeRenamedBy(from);
 
         public bool SetControlMaster(Mobile m)
@@ -3823,6 +3869,12 @@ namespace Server.Mobiles
             TimeSpan duration, Action onUnsummon
         )
         {
+            if (caster is BaseCreature summoner && ClassCombatHooks.CreatureSupportAllowed?.Invoke(summoner) == false)
+            {
+                creature.Delete();
+                return false;
+            }
+
             if (caster.Followers + creature.ControlSlots > caster.FollowersMax)
             {
                 caster.SendLocalizedMessage(1049645); // You have too many followers to summon that creature.
@@ -3856,7 +3908,10 @@ namespace Server.Mobiles
                 }
             }
 
-            new UnsummonTimer(creature, duration, onUnsummon).Start();
+            if (creature.UsesNativeSummonTimer)
+            {
+                new UnsummonTimer(creature, duration, onUnsummon).Start();
+            }
             creature.SummonEnd = Core.Now + duration;
 
             creature.MoveToWorld(p, caster.Map);
@@ -3891,10 +3946,14 @@ namespace Server.Mobiles
                 m_NextRummageTime = tc + (int)TimeSpan.FromMinutes(delay).TotalMilliseconds;
             }
 
+            if (ClassMountHooks.Managed?.Invoke(this) == true)
+                return;
+
             // Fire breath, etc.
             TriggerAbility(MonsterAbilityTrigger.Think, Combatant);
 
-            if ((CanHeal || CanHealOwner) && Alive && !IsHealing && !BardPacified)
+            if ((CanHeal || CanHealOwner) && Alive && !IsHealing && !BardPacified
+                && ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false)
             {
                 var owner = ControlMaster;
 
@@ -3991,6 +4050,10 @@ namespace Server.Mobiles
 
         public override Mobile GetDamageMaster(Mobile damagee)
         {
+            if (ClassCombatHooks.CreatureDamageMaster?.Invoke(this, damagee) is { } owner)
+            {
+                return owner;
+            }
             if (BardProvoked && damagee == BardTarget)
             {
                 return BardMaster;
@@ -4093,6 +4156,12 @@ namespace Server.Mobiles
         {
             if (master is PlayerMobile { AllFollowers: not null } pm)
             {
+                if (ClassMapHooks.TeleportFollowers is { } teleportFollowers)
+                {
+                    teleportFollowers(pm, loc, map);
+                    return;
+                }
+
                 foreach (var m in pm.AllFollowers)
                 {
                     if (m.Map == master.Map && master.InRange(m, 3) && m is BaseCreature
@@ -4125,6 +4194,10 @@ namespace Server.Mobiles
 
         public virtual void ResurrectPet()
         {
+            if (ClassMercenaryHooks.ResurrectionAllowed?.Invoke(this) == false)
+            {
+                return;
+            }
             if (!IsDeadPet)
             {
                 return;
@@ -4143,6 +4216,7 @@ namespace Server.Mobiles
             ProcessDelta();
 
             IsDeadPet = false;
+            ClassCombatHooks.OccupancyChanged?.Invoke(this);
 
             var buffer = stackalloc byte[OutgoingMobilePackets.BondedStatusPacketLength].InitializePacket();
             OutgoingMobilePackets.CreateBondedStatus(buffer, Serial, false);
@@ -4372,7 +4446,7 @@ namespace Server.Mobiles
 
         public virtual void ClearPetFriends() => Friends = null; // generated setter marks dirty
 
-        public virtual bool IsFriend(Mobile m) =>
+        public virtual bool IsFriend(Mobile m) => ClassCombatHooks.CreatureFriend?.Invoke(this, m) is { } friend ? friend :
             OppositionGroup?.IsEnemy(this, m) != true && m is BaseCreature c && _team == c._team
             && (_summoned || _controlled) == (c._summoned || c._controlled);
 
@@ -4589,7 +4663,7 @@ namespace Server.Mobiles
                     Animate(17, 5, 1, true, false, 0);
                 }
 
-                if (IsBondable && !IsBonded)
+                if (ClassMountHooks.Feed?.Invoke(this, from) != true && IsBondable && !IsBonded)
                 {
                     var master = ControlMaster;
 
@@ -4651,6 +4725,7 @@ namespace Server.Mobiles
 
         public virtual bool CheckTeach(SkillName skill, Mobile from)
         {
+            if (TradeSkillHooks.TeachingAllowed?.Invoke(from, skill) == false) { return false; }
             if (!CanTeach)
             {
                 return false;
@@ -4680,6 +4755,8 @@ namespace Server.Mobiles
                 return TeachResult.Failure;
             }
 
+            if (TradeSkillHooks.Training?.Invoke(this, skill, m, maxPointsToLearn, ref pointsToLearn, doTeach) is { } training)
+            { return training; }
             var ourSkill = Skills[skill];
             var theirSkill = m.Skills[skill];
 
@@ -5149,33 +5226,6 @@ namespace Server.Mobiles
             }
         }
 
-        public void SetFameLevel(int level)
-        {
-            Fame = level switch
-            {
-                1 => Utility.RandomMinMax(0, 1249),
-                2 => Utility.RandomMinMax(1250, 2499),
-                3 => Utility.RandomMinMax(2500, 4999),
-                4 => Utility.RandomMinMax(5000, 9999),
-                5 => Utility.RandomMinMax(10000, 10000),
-                _ => Fame
-            };
-        }
-
-        public void SetKarmaLevel(int level)
-        {
-            Karma = level switch
-            {
-                0 => -Utility.RandomMinMax(0, 624),
-                1 => -Utility.RandomMinMax(625, 1249),
-                2 => -Utility.RandomMinMax(1250, 2499),
-                3 => -Utility.RandomMinMax(2500, 4999),
-                4 => -Utility.RandomMinMax(5000, 9999),
-                5 => -Utility.RandomMinMax(10000, 10000),
-                _ => Karma
-            };
-        }
-
         public void PackArcaneScroll(int min, int max)
         {
             PackArcaneScroll(Utility.RandomMinMax(min, max));
@@ -5319,6 +5369,11 @@ namespace Server.Mobiles
 
         public virtual void GenerateLoot(bool spawning)
         {
+            if (ClassLootHooks.SuppressDrops?.Invoke(this) == true)
+            {
+                return;
+            }
+
             m_Spawning = spawning;
 
             if (!spawning)
@@ -5707,7 +5762,8 @@ namespace Server.Mobiles
                 return;
             }
 
-            if (Summoned)
+            if (Summoned || ClassLootHooks.SuppressDrops?.Invoke(this) == true
+                && ClassMapHooks.FishingCargo?.Invoke(item) != true)
             {
                 item.Delete();
                 return;
@@ -5743,7 +5799,8 @@ namespace Server.Mobiles
 
         public virtual void Heal(Mobile patient)
         {
-            if (!Alive || Map == Map.Internal || !CanBeBeneficial(patient, true, true) || patient.Map != Map ||
+            if (ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) == false
+                || !Alive || Map == Map.Internal || !CanBeBeneficial(patient, true, true) || patient.Map != Map ||
                 !InRange(patient, HealEndRange))
             {
                 StopHeal();
@@ -5981,6 +6038,16 @@ namespace Server.Mobiles
                 if (c is BaseMount mount && mount.Rider != null)
                 {
                     mount.OwnerAbandonTime = DateTime.MinValue;
+                    continue;
+                }
+
+                if (ClassMountHooks.Managed?.Invoke(c) == true)
+                    continue;
+
+                if (ClassMercenaryHooks.KeepEquipment?.Invoke(c) == true)
+                {
+                    c.OwnerAbandonTime = DateTime.MinValue;
+                    c.Loyalty = BaseCreature.MaxLoyalty;
                     continue;
                 }
 

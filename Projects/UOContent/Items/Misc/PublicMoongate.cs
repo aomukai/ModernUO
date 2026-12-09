@@ -66,6 +66,11 @@ public partial class PublicMoongate : Item
 
     public bool UseGate(Mobile m)
     {
+        if (ClassMapHooks.PublicGateAllowed?.Invoke(this, m) == false)
+        {
+            return false;
+        }
+
         if (m.Criminal)
         {
             m.SendLocalizedMessage(1005561, "", 0x22); // Thou'rt a criminal and cannot escape so easily.
@@ -292,12 +297,17 @@ public class PMList
     public static readonly PMList[] RedLists = [Felucca];
     public static readonly PMList[] SigilLists = [Felucca];
 
-    public PMList(int number, int selNumber, Map map, PMEntry[] entries)
+    public PMList(int number, int selNumber, Map map, PMEntry[] entries) : this(number, selNumber, map, entries, null)
+    {
+    }
+
+    public PMList(int number, int selNumber, Map map, PMEntry[] entries, string name)
     {
         Number = number;
         SelNumber = selNumber;
         Map = map;
         Entries = entries;
+        Name = name;
     }
 
     public int Number { get; }
@@ -307,6 +317,7 @@ public class PMList
     public Map Map { get; }
 
     public PMEntry[] Entries { get; }
+    public string Name { get; }
 }
 
 public class MoongateGump : DynamicGump
@@ -314,14 +325,16 @@ public class MoongateGump : DynamicGump
     private readonly PMList[] _lists;
     private readonly PMList[] _tabOrder;
     private readonly Item _moongate;
+    private readonly PMList[] _unlockedWorlds;
 
     public override bool Singleton => true;
 
-    private MoongateGump(Item moongate, PMList[] lists, PMList[] tabOrder) : base(100, 100)
+    private MoongateGump(Item moongate, PMList[] lists, PMList[] tabOrder, PMList[] unlockedWorlds) : base(100, 100)
     {
         _moongate = moongate;
         _lists = lists;
         _tabOrder = tabOrder;
+        _unlockedWorlds = unlockedWorlds;
     }
 
     public static void DisplayTo(Mobile mobile, Item moongate)
@@ -331,9 +344,14 @@ public class MoongateGump : DynamicGump
             return;
         }
 
+        var authoredWorlds = ClassMapHooks.PublicGateWorlds?.Invoke(mobile);
         PMList[] checkLists;
 
-        if (!mobile.Player)
+        if (authoredWorlds != null)
+        {
+            checkLists = ClassMapHooks.PublicGateCatalogue?.Invoke() ?? authoredWorlds;
+        }
+        else if (!mobile.Player)
         {
             checkLists = PMList.SELists;
         }
@@ -386,20 +404,24 @@ public class MoongateGump : DynamicGump
         var lists = filteredBySelectedMaps.ToArray();
         var tabOrder = filteredBySelectedMaps.ToArray();
 
-        for (var i = 0; i < lists.Length; ++i)
-        {
-            if (lists[i].Map == mobile.Map)
-            {
-                (lists[i], lists[0]) = (lists[0], lists[i]);
-                break;
-            }
-        }
+        int first = Array.FindIndex(lists, list => list.Map == moongate.Map
+            && Array.Exists(list.Entries, entry => entry.Location == moongate.Location));
+        if (first < 0)
+            first = Array.FindIndex(lists, list => list.Map == mobile.Map);
+        if (first > 0)
+            (lists[first], lists[0]) = (lists[0], lists[first]);
 
-        mobile.SendGump(new MoongateGump(moongate, lists, tabOrder));
+        mobile.SendGump(new MoongateGump(moongate, lists, tabOrder, authoredWorlds));
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
     {
+        if (_unlockedWorlds != null)
+        {
+            BuildTravelLayout(ref builder);
+            return;
+        }
+
         builder.AddPage();
 
         builder.AddBackground(0, 0, 380, 280, 5054);
@@ -422,6 +444,60 @@ public class MoongateGump : DynamicGump
         for (var i = 0; i < _lists.Length; ++i)
         {
             RenderPage(ref builder, i, Array.IndexOf(_tabOrder, _lists[i]));
+        }
+    }
+
+    private void BuildTravelLayout(ref DynamicGumpBuilder builder)
+    {
+        int rows = _tabOrder.Length;
+        foreach (var world in _lists)
+            rows = Math.Max(rows, world.Entries.Length);
+
+        int footer = 83 + rows * 25 + 10;
+        builder.AddPage();
+        builder.AddBackground(0, 0, 475, footer + 47, 5054);
+        builder.AddHtml(22, 14, 431, 24, "<CENTER>Moongate</CENTER>");
+        builder.AddImageTiled(175, 65, 1, footer - 77, 2624);
+        builder.AddLabel(22, 62, 0x34, "Facet");
+        builder.AddLabel(195, 62, 0x34, "Destination");
+        builder.AddButton(22, footer, 4017, 4019, 0);
+        builder.AddLabel(57, footer, 0x481, "Cancel");
+
+        for (int page = 0; page < _lists.Length; page++)
+        {
+            builder.AddPage(page + 1);
+            for (int world = 0; world < _tabOrder.Length; world++)
+            {
+                var option = _tabOrder[world];
+                int targetPage = Array.IndexOf(_lists, option);
+                int y = 87 + world * 25;
+                builder.AddButton(22, y, 4005, 4007, 0, GumpButtonType.Page, targetPage + 1);
+                if (option.Name is { } name)
+                    builder.AddLabel(57, y, targetPage == page ? 0x34 : 0x481, name);
+                else
+                    builder.AddHtmlLocalized(57, y, 108, 22, option.Number);
+            }
+
+            var list = _lists[page];
+            bool unlocked = Array.IndexOf(_unlockedWorlds, list) >= 0;
+            if (unlocked)
+            {
+                builder.AddButton(319, footer, 4005, 4007, 1);
+                builder.AddLabel(354, footer, 0x481, "Travel");
+            }
+            else
+                builder.AddLabel(195, footer, 0x481, "Defeat Diablo to unlock travel.");
+
+            var entries = list.Entries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                int y = 87 + i * 25;
+                if (list.Map == _moongate.Map && entries[i].Location == _moongate.Location)
+                    builder.AddLabel(362, y, 0x34, "You are here");
+                else if (unlocked)
+                    builder.AddRadio(195, y, 210, 211, false, page * 100 + i);
+                builder.AddHtmlLocalized(221, y, 222, 22, entries[i].Number);
+            }
         }
     }
 
@@ -474,7 +550,9 @@ public class MoongateGump : DynamicGump
 
         var list = _lists[listIndex];
 
-        if (listEntry < 0 || listEntry >= list.Entries.Length)
+        if (listEntry < 0 || listEntry >= list.Entries.Length
+            || _unlockedWorlds != null && (ClassMapHooks.PublicGateWorlds?.Invoke(from) is not { } unlocked
+                || Array.IndexOf(unlocked, list) < 0))
         {
             return;
         }
@@ -485,8 +563,12 @@ public class MoongateGump : DynamicGump
         {
             from.SendLocalizedMessage(1019002); // You are too far away to use the gate.
         }
-        else if (from.Player && from.Murderer && list.Map != Map.Felucca ||
-                 Sigil.ExistsOn(from) && list.Map != Faction.Facet)
+        else if (_moongate is PublicMoongate gate && ClassMapHooks.PublicGateAllowed?.Invoke(gate, from) == false)
+        {
+            return;
+        }
+        else if (_unlockedWorlds == null && (from.Player && from.Murderer && list.Map != Map.Felucca ||
+                 Sigil.ExistsOn(from) && list.Map != Faction.Facet))
         {
             from.SendLocalizedMessage(1019004); // You are not allowed to travel there.
         }
@@ -515,6 +597,11 @@ public class MoongateGump : DynamicGump
             from.Hidden = true;
 
             from.MoveToWorld(entry.Location, list.Map);
+
+            if (_moongate is PublicMoongate usedGate)
+            {
+                ClassMapHooks.PublicGateTraveled?.Invoke(usedGate, from);
+            }
 
             Effects.PlaySound(entry.Location, list.Map, 0x1FE);
         }

@@ -160,6 +160,9 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
 
     public static int MaxLOSDistance { get; set; } = 25;
 
+    // An optional map-specific sight obstruction. It has no physical movement height.
+    public Func<int, int, int, int> AdditionalSightBlockHeight { get; set; }
+
     public int CompareTo(Map other) => other == null ? -1 : MapID.CompareTo(other.MapID);
 
     public static string[] GetMapNames()
@@ -1001,7 +1004,7 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
         {
             foreach (var m in sector.Mobiles)
             {
-                if (m.Location.m_X == x && m.Location.m_Y == y && (m.AccessLevel == AccessLevel.Player || !m.Hidden) &&
+                if (m.BlocksFit && m.Location.m_X == x && m.Location.m_Y == y && (m.AccessLevel == AccessLevel.Player || !m.Hidden) &&
                     m.Z + 16 > z && z + height > m.Z)
                 {
                     return false;
@@ -1575,16 +1578,14 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
             {
                 foundStatic = true;
 
-                var id = TileData.ItemTable[t.ID & TileData.MaxItemValue];
-
-                var flags = id.Flags;
+                int itemID = t.ID & TileData.MaxItemValue;
+                int height = SightBlockHeight(point.X, point.Y, itemID, TileData.ItemTable[itemID]);
 
                 if (
-                    t.Z <= pointTop && t.Z + id.CalcHeight >= point.Z &&
-                    (flags & (TileFlag.Window | TileFlag.NoShoot)) != 0 &&
+                    height >= 0 && t.Z <= pointTop && t.Z + height >= point.Z &&
                     (point.X != end.X ||
                      point.Y != end.Y ||
-                     t.Z > endTop || t.Z + id.CalcHeight < end.Z)
+                     t.Z > endTop || t.Z + height < end.Z)
                 )
                 {
                     return false;
@@ -1629,8 +1630,10 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
 
             var id = item.ItemData;
             var flags = id.Flags;
+            var itemLocation = item.Location;
+            int height = SightBlockHeight(itemLocation.X, itemLocation.Y, item.ItemID, id);
 
-            if ((flags & (TileFlag.Window | TileFlag.NoShoot)) == 0)
+            if (height < 0)
             {
                 continue;
             }
@@ -1639,7 +1642,6 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
             {
                 var pathPoint = path[i];
                 var pointTop = pathPoint.Z + 1;
-                var itemLocation = item.Location;
 
                 if (
                     // Item is on same tile as this point along the LOS path
@@ -1648,7 +1650,7 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
                     itemLocation.Z <= pointTop &&
 
                     // Item rests on the same level as the path
-                    itemLocation.Z + id.CalcHeight >= pathPoint.Z &&
+                    itemLocation.Z + height >= pathPoint.Z &&
 
                     // Fix door bugging monsters when door is at the START or END of the LOS path by allowing LOS
                     !(flags.HasFlag(TileFlag.Door) &&
@@ -1663,7 +1665,7 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
                      itemLocation.Z > endTop ||
 
                      // Item is diagonally looking UP at the target
-                     itemLocation.Z + id.CalcHeight < end.Z)
+                     itemLocation.Z + height < end.Z)
                 )
                 {
                     return false;
@@ -1672,6 +1674,12 @@ public sealed partial class Map : IComparable<Map>, ISpanFormattable, ISpanParsa
         }
 
         return true;
+    }
+
+    private int SightBlockHeight(int x, int y, int itemID, in ItemData data)
+    {
+        int nativeHeight = (data.Flags & (TileFlag.Window | TileFlag.NoShoot)) != 0 ? data.CalcHeight : -1;
+        return AdditionalSightBlockHeight is { } additional ? Math.Max(nativeHeight, additional(x, y, itemID)) : nativeHeight;
     }
 
     public bool LineOfSight(object from, object dest) =>

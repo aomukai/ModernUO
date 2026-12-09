@@ -1,6 +1,7 @@
 using System;
 using ModernUO.Serialization;
 using Server.Engines.Craft;
+using Server.Mobiles;
 using Server.Network;
 
 namespace Server.Items;
@@ -10,9 +11,15 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
 {
     public LockableContainer(int itemID) : base(itemID) => MaxLockLevel = 100;
 
-    public override bool TrapOnOpen => !_trapOnLockpick;
+    internal bool IsWorldLootChest => ClassLootHooks.WorldChestLocked?.Invoke(this).HasValue == true;
 
-    public override bool DisplaysContent => !_locked;
+    private bool ContentsLocked => ClassLootHooks.WorldChestLocked?.Invoke(this) ?? _locked;
+
+    public override bool TrapOnOpen => !_trapOnLockpick && !IsWorldLootChest;
+
+    public override bool IsDecoContainer => base.IsDecoContainer && !IsWorldLootChest;
+
+    public override bool DisplaysContent => !ContentsLocked;
 
     public int OnCraft(
         int quality, bool makersMark, Mobile from, CraftSystem craftSystem, Type typeRes, BaseTool tool,
@@ -93,6 +100,11 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
 
     public virtual void LockPick(Mobile from)
     {
+        if (IsWorldLootChest)
+        {
+            return;
+        }
+
         Locked = false;
         Picker = from;
 
@@ -102,7 +114,22 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
         }
     }
 
-    public override bool CheckContentDisplay(Mobile from) => !_locked && base.CheckContentDisplay(from);
+    public override bool CheckContentDisplay(Mobile from) => !ContentsLocked && base.CheckContentDisplay(from);
+
+    public override bool CheckHold(Mobile from, Item item, bool message, bool checkItems, int plusItems, int plusWeight)
+    {
+        if (from is not { AccessLevel: >= AccessLevel.GameMaster } && IsWorldLootChest)
+        {
+            if (message && from != null)
+            {
+                SendCantStoreMessage(from, item);
+            }
+
+            return false;
+        }
+
+        return base.CheckHold(from, item, message, checkItems, plusItems, plusWeight);
+    }
 
     public override bool TryDropItem(Mobile from, Item dropped, bool sendFullMessage)
     {
@@ -128,7 +155,7 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
 
     public override bool CheckLift(Mobile from, Item item, ref LRReason reject) =>
         base.CheckLift(from, item, ref reject) &&
-        (item == this || from.AccessLevel >= AccessLevel.GameMaster || !_locked);
+        (item == this || from.AccessLevel >= AccessLevel.GameMaster || !ContentsLocked);
 
     public override bool CheckItemUse(Mobile from, Item item)
     {
@@ -137,7 +164,7 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
             return false;
         }
 
-        if (item != this && from.AccessLevel < AccessLevel.GameMaster && _locked)
+        if (item != this && from.AccessLevel < AccessLevel.GameMaster && ContentsLocked)
         {
             from.LocalOverheadMessage(MessageType.Regular, 0x3B2, 1019045); // I can't reach that.
             return false;
@@ -148,9 +175,25 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
 
     public virtual bool CheckLocked(Mobile from)
     {
+        if (ClassLootHooks.WorldChestLocked?.Invoke(this) is { } worldChestLocked)
+        {
+            if (worldChestLocked)
+            {
+                from.SendMessage("It's locked.");
+            }
+
+            return worldChestLocked;
+        }
+
         if (!_locked)
         {
             return false;
+        }
+
+        if (ClassCombatHooks.BypassKey?.Invoke(from, this) == true)
+        {
+            LockPick(from);
+            return !from.Alive;
         }
 
         var inaccessible = from.AccessLevel < AccessLevel.GameMaster;
@@ -194,7 +237,8 @@ public abstract partial class LockableContainer : TrappableContainer, ILockable,
 
     public override void Open(Mobile from)
     {
-        if (CheckLocked(from))
+        var worldChestOpen = ClassLootHooks.OpenWorldChest?.Invoke(from, this);
+        if (worldChestOpen == false || worldChestOpen == null && CheckLocked(from))
         {
             return;
         }

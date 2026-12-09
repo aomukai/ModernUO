@@ -1,5 +1,6 @@
 using System;
 using ModernUO.Serialization;
+using Server.Engines.Craft;
 
 namespace Server.Items;
 
@@ -249,7 +250,7 @@ public partial class PowerScroll : SpecialScroll
             return false;
         }
 
-        if (skill.Cap >= Value)
+        if (skill.BaseCapFixedPoint >= Value * 10)
         {
             // Your ~1_type~ is too high for this power scroll.
             from.SendLocalizedMessage(1049511, $"#{AosSkillBonuses.GetLowercaseLabel(Skill)}");
@@ -259,8 +260,15 @@ public partial class PowerScroll : SpecialScroll
         return true;
     }
 
+    public override void OnDoubleClick(Mobile from)
+    {
+        if (TradeSkillHooks.PowerScrollUsed?.Invoke(from, this) == true) { return; }
+        base.OnDoubleClick(from);
+    }
+
     public override void Use(Mobile from)
     {
+        if (TradeSkillHooks.PowerScrollUsed?.Invoke(from, this) == true) { return; }
         if (!CanUse(from))
         {
             return;

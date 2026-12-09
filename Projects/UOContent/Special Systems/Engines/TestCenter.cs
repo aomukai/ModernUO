@@ -386,21 +386,6 @@ namespace Server.Misc
             PlaceItemIn(bank, 78, 169, cont);
             // End bag of spell casting stuff
 
-            // Begin bag of ethereals
-            cont = new Backpack { Hue = 0x490, Name = "Bag Of Ethy's!" };
-
-            PlaceItemIn(cont, 45, 66, new EtherealHorse());
-            PlaceItemIn(cont, 69, 82, new EtherealOstard());
-            PlaceItemIn(cont, 93, 99, new EtherealLlama());
-            PlaceItemIn(cont, 117, 115, new EtherealKirin());
-            PlaceItemIn(cont, 45, 132, new EtherealUnicorn());
-            PlaceItemIn(cont, 69, 66, new EtherealRidgeback());
-            PlaceItemIn(cont, 93, 82, new EtherealSwampDragon());
-            PlaceItemIn(cont, 117, 99, new EtherealBeetle());
-
-            PlaceItemIn(bank, 38, 124, cont);
-            // End bag of ethereals
-
             // Begin first bag of artifacts
             cont = new Backpack { Hue = 0x48F, Name = "Bag of Artifacts" };
 

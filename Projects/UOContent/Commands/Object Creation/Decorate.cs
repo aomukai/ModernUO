@@ -1217,7 +1217,7 @@ namespace Server.Commands
             return res;
         }
 
-        public int Generate(Map[] maps)
+        public int Generate(Map[] maps, Func<Item, Point3D, bool> include = null)
         {
             var count = 0;
 
@@ -1243,7 +1243,7 @@ namespace Server.Commands
                         continue;
                     }
 
-                    if (item == null)
+                    if (item == null || include?.Invoke(item, loc) == false)
                     {
                         continue;
                     }

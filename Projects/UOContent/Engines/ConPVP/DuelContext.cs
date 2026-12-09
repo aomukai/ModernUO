@@ -479,7 +479,7 @@ public partial class DuelContext
             title = "Items";
             option = "Orange Petals";
         }
-        else if (item is EtherealMount || item.Layer == Layer.Mount)
+        else if (item.Layer == Layer.Mount)
         {
             title = "Items";
             option = "Mounts";

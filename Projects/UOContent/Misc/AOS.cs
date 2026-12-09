@@ -46,13 +46,26 @@ namespace Server
 
         public static int Damage(
             Mobile m, Mobile from, int damage, bool ignoreArmor, int phys, int fire, int cold, int pois,
-            int nrgy, int chaos = 0, int direct = 0, bool keepAlive = false, bool archer = false, bool deathStrike = false
+            int nrgy, int chaos = 0, int direct = 0, bool keepAlive = false, bool archer = false, bool deathStrike = false,
+            bool weaponDamage = false, bool spellDamage = false
         )
         {
-            if (m?.Deleted != false || !m.Alive || damage <= 0)
+            if (archer)
+            {
+                m = ClassCombatHooks.ProjectileTarget?.Invoke(from, m) ?? m;
+            }
+
+            if (m?.Deleted != false || !m.Alive || damage <= 0 || ClassCombatHooks.Friendly?.Invoke(from, m) == true)
             {
                 return 0;
             }
+
+            if (archer)
+            {
+                ClassCombatHooks.SkillMissileHit?.Invoke(from, m, "arrow");
+            }
+
+            var canRecover = pois <= 0 || phys > 0 || fire > 0 || cold > 0 || nrgy > 0 || chaos > 0 || direct > 0;
 
             if (phys == 0 && fire == 100 && cold == 0 && pois == 0 && nrgy == 0)
             {
@@ -61,7 +74,12 @@ namespace Server
 
             if (!Core.AOS)
             {
+                var before = m.Hits;
                 m.Damage(damage, from);
+                if (m is BaseCreature creature && canRecover)
+                {
+                    ClassCombatHooks.CreatureDamaged?.Invoke(creature, from, Math.Max(0, before - m.Hits), weaponDamage);
+                }
                 return damage;
             }
 
@@ -113,6 +131,7 @@ namespace Server
             }
 
             int totalDamage;
+            ClassSkillDamage? skillResistance = null;
 
             if (!ignoreArmor)
             {
@@ -130,6 +149,17 @@ namespace Server
                 totalDamage += damage * nrgy * (100 - resNrgy);
 
                 totalDamage /= 10000;
+                skillResistance = ClassCombatHooks.SkillResistedDamage?.Invoke(m, from, damage, phys, fire, cold, pois, nrgy, spellDamage, weaponDamage, archer);
+                var projectResistance = skillResistance?.Total
+                    ?? (spellDamage ? ClassGearHooks.SpellResistedDamage?.Invoke(m, from, damage, phys, fire, cold, pois, nrgy) : null)
+                    ?? ClassGearHooks.ResistedDamage?.Invoke(m, damage, phys, fire, cold, pois, nrgy)
+                    ?? (m is BaseCreature profileTarget
+                        ? ClassCombatHooks.CreatureResistedDamage?.Invoke(profileTarget, damage, phys, fire, cold, pois, nrgy)
+                        : null);
+                if (projectResistance.HasValue)
+                {
+                    totalDamage = projectResistance.Value;
+                }
 
                 if (Core.ML)
                 {
@@ -141,8 +171,19 @@ namespace Server
                     }
                 }
 
-                if (totalDamage < 1)
+                if (totalDamage < 1 && skillResistance?.Total256 is not > 0)
                 {
+                    if (projectResistance.HasValue)
+                    {
+                        if (weaponDamage)
+                        {
+                            var preparedPhysical = skillResistance is { } prepared
+                                ? prepared.Physical256 > 0 ? prepared.Physical256 : (int)Math.Clamp((long)prepared.Physical * 256, 0, int.MaxValue)
+                                : 0;
+                            ClassCombatHooks.DispatchPreparedWeaponDamage(from, m, preparedPhysical, archer, skillResistance)?.Invoke();
+                        }
+                        return 0;
+                    }
                     totalDamage = 1;
                 }
             }
@@ -194,6 +235,17 @@ namespace Server
                 totalDamage = m.Hits;
             }
 
+            if (ignoreArmor)
+            {
+                skillResistance = ClassCombatHooks.SkillUnresistedTypedDamage?.Invoke(m, from,
+                    new ClassUnresistedPacket(damage, phys, fire, cold, pois, nrgy, direct, weaponDamage, archer))
+                    ?? ClassCombatHooks.SkillUnresistedDamage?.Invoke(m, from, damage, phys, weaponDamage, archer);
+                if (skillResistance is { } unresisted)
+                {
+                    totalDamage -= damage - unresisted.Total;
+                }
+            }
+
             var bcFrom = from as BaseCreature;
 
             if (from is { Deleted: false, Alive: true })
@@ -226,9 +278,27 @@ namespace Server
                 }
             }
 
-            if (totalDamage <= 0)
+            var fixedTotal256 = skillResistance?.Total256 is { } fixedBase
+                ? (int)Math.Clamp((long)fixedBase + ((long)totalDamage - skillResistance.Value.Total) * 256, 0, int.MaxValue)
+                : (int?)null;
+
+            if (totalDamage <= 0 && fixedTotal256 is not > 0)
             {
+                if (weaponDamage && skillResistance?.WeaponContext != null)
+                {
+                    var physical256 = skillResistance.Value.Physical256;
+                    ClassCombatHooks.DispatchPreparedWeaponDamage(from, m, physical256, archer, skillResistance)?.Invoke();
+                }
                 return 0;
+            }
+
+            Action afterWeaponDamage = null;
+            if (weaponDamage)
+            {
+                var preparedPhysical = skillResistance is { } prepared
+                    ? prepared.Physical256 > 0 ? prepared.Physical256 : (int)Math.Clamp((long)prepared.Physical * 256, 0, int.MaxValue)
+                    : (int)Math.Clamp((long)totalDamage * phys * 256 / 100, 0, int.MaxValue);
+                afterWeaponDamage = ClassCombatHooks.DispatchPreparedWeaponDamage(from, m, preparedPhysical, archer, skillResistance);
             }
 
             if (from != null) // sanity check
@@ -236,7 +306,31 @@ namespace Server
                 SpellHelper.DoLeech(totalDamage, from, m);
             }
 
-            m.Damage(totalDamage, from);
+            canRecover |= skillResistance is { Physical256: > 0 } or { Physical: > 0 };
+
+            var beforeDamage = m.Hits;
+            if (fixedTotal256 is { } fixedTotal && ClassCombatHooks.ApplyDamage256 is { } applyFixed)
+            {
+                using var healthPhase = weaponDamage ? ClassCombatHooks.WeaponDamageHealth?.Invoke(from, m) : null;
+                applyFixed(from, m, fixedTotal);
+            }
+            else
+            {
+                m.Damage(totalDamage, from);
+            }
+            afterWeaponDamage?.Invoke();
+            if (m is BaseCreature creatureTarget && canRecover)
+            {
+                ClassCombatHooks.CreatureDamaged?.Invoke(creatureTarget, from, Math.Max(0, beforeDamage - m.Hits), weaponDamage);
+            }
+            if (weaponDamage)
+            {
+                ClassGearHooks.WeaponHit?.Invoke(from, m, Math.Max(0, beforeDamage - m.Hits), archer);
+                if (skillResistance is { } skillHit)
+                {
+                    ClassCombatHooks.SkillWeaponHit?.Invoke(from, m, Math.Min(Math.Max(0, beforeDamage - m.Hits), skillHit.Physical), archer);
+                }
+            }
             return totalDamage;
         }
 
@@ -612,14 +706,14 @@ namespace Server
                 list.Add(1060486, prop); // swing speed increase ~1_val~%
             }
 
-            if (Core.ML && (prop = IncreasedKarmaLoss) != 0)
-            {
-                list.Add(1075210, prop); // Increased Karma Loss ~1val~%
-            }
         }
 
         public static int GetValue(Mobile m, AosAttribute attribute)
         {
+            if (ClassGearHooks.MobileAttribute?.Invoke(m, attribute) is { } converted)
+            {
+                return converted;
+            }
             if (!Core.AOS)
             {
                 return 0;
@@ -1613,6 +1707,10 @@ namespace Server
 
         public int GetValue(int bitmask)
         {
+            if (ClassGearHooks.Attribute?.Invoke(this, bitmask) is { } converted)
+            {
+                return converted;
+            }
             if (!Core.AOS)
             {
                 return 0;

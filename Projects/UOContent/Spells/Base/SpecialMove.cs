@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Server.Engines.ConPVP;
 using Server.Items;
+using Server.Mobiles;
 using Server.Spells.Bushido;
 using Server.Spells.Necromancy;
 using Server.Spells.Ninjitsu;
@@ -74,6 +75,11 @@ namespace Server.Spells
 
         public virtual int ScaleMana(Mobile m, int mana)
         {
+            if (m is BaseCreature)
+            {
+                return 0;
+            }
+
             var scalar = 1.0;
 
             if (!MindRotSpell.GetMindRotScalar(m, ref scalar))

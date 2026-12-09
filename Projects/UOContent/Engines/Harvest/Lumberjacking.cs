@@ -1,5 +1,6 @@
 using System;
 using Server.Items;
+using Server.Targets;
 using Server.Targeting;
 
 namespace Server.Engines.Harvest
@@ -121,6 +122,21 @@ namespace Server.Engines.Harvest
         }
 
         public static Lumberjacking System => m_System ??= new Lumberjacking();
+
+        public override bool BeginHarvesting(Mobile from, Item tool)
+        {
+            // A blade in the backpack can carve. Chopping trees still requires equipping the tool.
+            if (tool is BaseAxe or BasePoleArm && tool.IsChildOf(from.Backpack))
+            {
+                if (!CheckTool(from, tool))
+                    return false;
+
+                from.Target = new BladedItemTarget(tool);
+                return true;
+            }
+
+            return base.BeginHarvesting(from, tool);
+        }
 
         public override bool CheckHarvest(Mobile from, Item tool)
         {

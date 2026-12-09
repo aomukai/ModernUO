@@ -110,6 +110,8 @@ public static class World
     public static TimeSpan LoadTimeShift { get; internal set; }
     public static bool Running => WorldState is not WorldState.Loading and not WorldState.Initial;
     public static bool Loading => WorldState == WorldState.Loading;
+    private static long _completedSaves;
+    public static long CompletedSaves => Interlocked.Read(ref _completedSaves);
 
     public static void Configure()
     {
@@ -398,6 +400,7 @@ public static class World
 
             Persistence.WriteSnapshotAll(snapshotPath);
             PublishSnapshot(snapshotPath);
+            Interlocked.Increment(ref _completedSaves);
 
             watch.Stop();
             logger.Information("Writing world save snapshot {Status} ({Duration:F2} seconds)", "done", watch.Elapsed.TotalSeconds);

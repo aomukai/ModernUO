@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "Server.Items.RewardDress",
+  "properties": [
+    {
+      "name": "Number",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

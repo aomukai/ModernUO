@@ -177,6 +177,11 @@ public abstract class WeaponAbility
 
     public virtual int CalculateMana(Mobile from)
     {
+        if (from is BaseCreature)
+        {
+            return 0;
+        }
+
         var mana = BaseMana;
 
         var skillTotal =

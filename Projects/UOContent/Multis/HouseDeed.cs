@@ -33,11 +33,7 @@ public abstract partial class HouseDeed : Item
         {
             from.SendLocalizedMessage(1042001); // That must be in your pack for you to use it.
         }
-        else if (from.AccessLevel < AccessLevel.GameMaster && BaseHouse.HasAccountHouse(from))
-        {
-            from.SendLocalizedMessage(501271); // You already own a house, you may not place another!
-        }
-        else
+        else if (HousingContentHooks.CanPlace(from))
         {
             /* House placement cancellation could result in a
              * 60 second delay in the return of your deed.
@@ -61,11 +57,7 @@ public abstract partial class HouseDeed : Item
         {
             from.SendLocalizedMessage(1042001); // That must be in your pack for you to use it.
         }
-        else if (from.AccessLevel < AccessLevel.GameMaster && BaseHouse.HasAccountHouse(from))
-        {
-            from.SendLocalizedMessage(501271); // You already own a house, you may not place another!
-        }
-        else
+        else if (HousingContentHooks.CanPlace(from))
         {
             var center = new Point3D(p.X - Offset.X, p.Y - Offset.Y, p.Z - Offset.Z);
             var res = HousePlacement.Check(from, MultiID, center, out var toMove, HouseDirection);

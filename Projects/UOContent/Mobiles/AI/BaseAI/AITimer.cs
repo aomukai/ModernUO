@@ -134,6 +134,21 @@ public sealed class AITimer : Timer
             return;
         }
 
+        if (ClassCombatHooks.OverlapMovement?.Invoke(_owner.Mobile) == true)
+        {
+            _nextThink = Core.TickCount + 100;
+            ScheduleNext();
+            return;
+        }
+
+        if (ClassCombatHooks.CreatureRecoveryRemaining?.Invoke(_owner.Mobile) is > 0 and var recovery)
+        {
+            _owner.ClearMoveIntent();
+            _nextThink = Core.TickCount + recovery;
+            ScheduleNext();
+            return;
+        }
+
         if (Core.TickCount - _nextThink >= 0)
         {
             _owner.Mobile.OnThink();

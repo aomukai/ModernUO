@@ -179,6 +179,7 @@ public partial class Account : IAccount, IComparable<Account>
         _mobiles = LoadMobiles(node);
         _comments = LoadComments(node);
         _tags = LoadTags(node);
+        RemoveTag("numRewardsChosen");
         _loginIPs = LoadAddressList(node);
 
         for (var i = 0; i < _mobiles.Length; ++i)
@@ -295,6 +296,7 @@ public partial class Account : IAccount, IComparable<Account>
             _comments = null;
         }
 
+        RemoveTag("numRewardsChosen");
         if (_tags?.Count == 0)
         {
             _tags = null;
@@ -527,9 +529,13 @@ public partial class Account : IAccount, IComparable<Account>
             return false;
         }
 
-        var plat = Math.DivRem(amount, AccountGold.CurrencyThreshold, out var gold);
-        TotalPlat += plat;
-        TotalGold += gold;
+        long total = GetTotalGold() + amount;
+        if (total / AccountGold.CurrencyThreshold > int.MaxValue)
+        {
+            return false;
+        }
+
+        SetGoldBalance(total);
 
         return true;
     }
@@ -564,12 +570,13 @@ public partial class Account : IAccount, IComparable<Account>
             return true;
         }
 
-        if (amount > _totalGold)
+        long total = GetTotalGold();
+        if (amount > total)
         {
             return false;
         }
 
-        TotalGold -= amount;
+        SetGoldBalance(total - amount);
 
         return true;
     }
@@ -600,8 +607,15 @@ public partial class Account : IAccount, IComparable<Account>
     ///     Returns total gold inclusive of platinum.
     ///     This is strictly for backwards compatibility
     /// </summary>
-    /// <returns>Total gold, capped at Int32.MaxValue</returns>
-    public long GetTotalGold() => _totalGold + _totalPlat * AccountGold.CurrencyThreshold;
+    /// <returns>Total gold including the value of platinum.</returns>
+    public long GetTotalGold() => _totalGold + (long)_totalPlat * AccountGold.CurrencyThreshold;
+
+    private void SetGoldBalance(long total)
+    {
+        long platinum = Math.DivRem(total, AccountGold.CurrencyThreshold, out long gold);
+        TotalPlat = (int)platinum;
+        TotalGold = (int)gold;
+    }
 
     public int CompareTo(Account other) => string.CompareOrdinal(_username, other?._username);
 

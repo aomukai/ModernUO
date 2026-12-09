@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 
 namespace Server.Items;
@@ -6,6 +7,11 @@ namespace Server.Items;
 [SerializationGenerator(4, false)]
 public partial class Board : Item, ICommodity
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? base.DefaultWeight;
+
     [Constructible]
     public Board(int amount = 1) : this(CraftResource.RegularWood, amount)
     {

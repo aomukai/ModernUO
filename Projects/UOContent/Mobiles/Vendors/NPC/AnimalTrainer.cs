@@ -12,6 +12,12 @@ namespace Server.Mobiles
     [SerializationGenerator(0, false)]
     public partial class AnimalTrainer : BaseVendor
     {
+        public override void OnDoubleClick(Mobile from)
+        {
+            if (ClassMountHooks.StableInteraction?.Invoke(from, this) != true)
+                base.OnDoubleClick(from);
+        }
+
         private readonly List<SBInfo> m_SBInfos = new();
 
         [Constructible]
@@ -21,6 +27,9 @@ namespace Server.Mobiles
             SetSkill(SkillName.AnimalTaming, 90.0, 100.0);
             SetSkill(SkillName.Veterinary, 65.0, 88.0);
         }
+
+        public override bool IsActiveVendor => ClassMountHooks.StableInteraction == null;
+        public override bool CanTeach => ClassMountHooks.StableInteraction == null;
 
         protected override List<SBInfo> SBInfos => m_SBInfos;
 
@@ -42,7 +51,7 @@ namespace Server.Mobiles
 
         public override void AddCustomContextEntries(Mobile from, ref PooledRefList<ContextMenuEntry> list)
         {
-            if (from is PlayerMobile { Alive: true } pm)
+            if (ClassMountHooks.StableInteraction == null && from is PlayerMobile { Alive: true } pm)
             {
                 list.Add(new StableEntry());
 
@@ -224,7 +233,7 @@ namespace Server.Mobiles
             {
                 SayTo(from, 1049668); // Living pets only, please.
             }
-            else if (pet.Summoned)
+            else if (pet.Summoned || ClassCombatHooks.PersistentMinion?.Invoke(pet) == true)
             {
                 SayTo(from, 502673); // I can not stable summoned creatures.
             }

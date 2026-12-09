@@ -66,7 +66,7 @@ public partial class Runebook : Item, ISecurable, ICraftable
         Layer = Core.AOS ? Layer.Invalid : Layer.OneHanded;
 
         _entries = new List<RunebookEntry>();
-        _maxCharges = maxCharges;
+        _maxCharges = ClassMapHooks.RunebookTravel == null ? maxCharges : 0;
         _defaultIndex = -1;
         _level = SecureLevel.CoOwners;
     }
@@ -101,9 +101,11 @@ public partial class Runebook : Item, ISecurable, ICraftable
         CraftItem craftItem, int resHue
     )
     {
-        var charges = Math.Min(5 + quality + (int)(from.Skills.Inscribe.Value / 30), 10);
-
-        MaxCharges = Core.SE ? charges * 2 : charges;
+        if (ClassMapHooks.RunebookTravel == null)
+        {
+            var charges = Math.Min(5 + quality + (int)(from.Skills.Inscribe.Value / 30), 10);
+            MaxCharges = Core.SE ? charges * 2 : charges;
+        }
 
         if (makersMark)
         {
@@ -165,12 +167,28 @@ public partial class Runebook : Item, ISecurable, ICraftable
             TargetMap = e.Map,
             Description = e.Description,
             House = e.House,
-            Marked = true
+            Marked = true,
+            MountedTravel = e.MountedTravel
         };
 
         from.AddToBackpack(rune);
 
         from.SendLocalizedMessage(502421); // You have removed the rune.
+    }
+
+    internal void SwapRunes(int first, int second)
+    {
+        (Entries[first], Entries[second]) = (Entries[second], Entries[first]);
+        if (_defaultIndex == first)
+        {
+            DefaultIndex = second;
+        }
+        else if (_defaultIndex == second)
+        {
+            DefaultIndex = first;
+        }
+
+        this.MarkDirty();
     }
 
     public bool IsOpen(Mobile toCheck) => toCheck.FindGump<RunebookGump>()?.Book == this;
@@ -241,7 +259,7 @@ public partial class Runebook : Item, ISecurable, ICraftable
                 return;
             }
 
-            if (Core.Now < NextUse)
+            if (ClassMapHooks.RunebookTravel == null && Core.Now < NextUse)
             {
                 from.SendLocalizedMessage(502406); // This book needs time to recharge.
                 return;
@@ -251,9 +269,11 @@ public partial class Runebook : Item, ISecurable, ICraftable
         }
     }
 
-    public void SendGumpTo(Mobile from)
+    public void SendGumpTo(Mobile from) => SendGumpTo(from, 0);
+
+    internal void SendGumpTo(Mobile from, int index, int detail = -1)
     {
-        from.SendGump(new RunebookGump(this), true);
+        from.SendGump(new RunebookGump(this, index, detail), true);
         Openers.Add(from);
     }
 
@@ -278,7 +298,7 @@ public partial class Runebook : Item, ISecurable, ICraftable
         {
             var entry = Entries[i];
 
-            book.Entries.Add(new RunebookEntry(this, entry.Location, entry.Map, entry.Description, entry.House));
+            book.Entries.Add(new RunebookEntry(book, entry.Location, entry.Map, entry.Description, entry.House, entry.MountedTravel));
         }
     }
 
@@ -311,15 +331,9 @@ public partial class Runebook : Item, ISecurable, ICraftable
                 return false;
             }
 
-            if (Entries.Count >= 16)
-            {
-                from.SendLocalizedMessage(502401); // This runebook is full.
-                return false;
-            }
-
             if (rune.Marked && rune.TargetMap != null)
             {
-                Entries.Add(new RunebookEntry(this, rune.Target, rune.TargetMap, rune.Description, rune.House));
+                AddToEntries(new RunebookEntry(this, rune.Target, rune.TargetMap, rune.Description, rune.House, rune.MountedTravel));
 
                 rune.Delete();
 
@@ -333,7 +347,7 @@ public partial class Runebook : Item, ISecurable, ICraftable
             return false;
         }
 
-        if (dropped is RecallScroll)
+        if (dropped is RecallScroll && ClassMapHooks.RunebookTravel == null)
         {
             if (CurCharges >= MaxCharges)
             {
@@ -363,7 +377,14 @@ public partial class Runebook : Item, ISecurable, ICraftable
     }
 }
 
-[SerializationGenerator(2)]
+public enum RuneMountTravel : byte
+{
+    Unspecified,
+    DismountRequired,
+    Allowed
+}
+
+[SerializationGenerator(3)]
 public partial class RunebookEntry
 {
     [CanBeNull]
@@ -394,12 +415,19 @@ public partial class RunebookEntry
 
     public bool ShouldSerializeDesc() => _house?.Deleted != false;
 
+    [SerializableField(4)]
+    [SaveFlag(nameof(HasMountedTravel))]
+    private RuneMountTravel _mountedTravel;
+
+    private bool HasMountedTravel() => _mountedTravel != RuneMountTravel.Unspecified;
+
     public RunebookEntry(
         Runebook runebook,
         Point3D loc = default,
         Map map = null,
         string description = null,
-        BaseHouse house = null
+        BaseHouse house = null,
+        RuneMountTravel mountedTravel = RuneMountTravel.Unspecified
     )
     {
         _runebook = runebook;
@@ -407,6 +435,15 @@ public partial class RunebookEntry
         _location = loc;
         _map = map;
         _description = description;
+        _mountedTravel = mountedTravel;
+    }
+
+    private void MigrateFrom(V2Content content)
+    {
+        _house = content.House;
+        _location = content.Location ?? default;
+        _map = content.Map;
+        _description = content.Description;
     }
 
     private void Deserialize(IGenericReader reader, int version)

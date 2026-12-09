@@ -101,7 +101,9 @@ public static class IncomingAccountPackets
         var flags = reader.ReadInt32();
         reader.Seek(8, SeekOrigin.Current);
         int prof = reader.ReadByte();
-        reader.Seek(15, SeekOrigin.Current);
+        ushort appearanceMarker = reader.ReadUInt16();
+        ushort appearanceTemplate = reader.ReadUInt16();
+        reader.Seek(11, SeekOrigin.Current);
 
         var genderRace = reader.ReadByte();
 
@@ -191,7 +193,7 @@ public static class IncomingAccountPackets
             hairHuef,
             prof,
             race
-        );
+        ) { AppearanceTemplateId = appearanceMarker == 0x5341 ? appearanceTemplate : (ushort)0 };
 
         state.SendClientVersionRequest();
 

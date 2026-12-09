@@ -6,6 +6,7 @@ using Server.Collections;
 using Server.Engines.Spawners;
 using Server.Gumps;
 using Server.Items;
+using Server.Mobiles;
 using Server.Multis.Boats;
 using Server.Network;
 using CalcMoves = Server.Movement.Movement;
@@ -1013,6 +1014,9 @@ namespace Server.Multis
 
                     if (keyword >= 0x42 && keyword <= 0x6B)
                     {
+                        if (ClassMapHooks.BoatOperationAllowed?.Invoke(from) == false)
+                            return;
+
                         switch (keyword)
                         {
                             case 0x42:

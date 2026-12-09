@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 
 namespace Server.Items;
@@ -5,6 +6,9 @@ namespace Server.Items;
 [SerializationGenerator(2, false)]
 public abstract partial class BaseHides : Item, ICommodity
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     public BaseHides(CraftResource resource, int amount = 1) : base(0x1079)
     {
         Stackable = true;
@@ -13,7 +17,7 @@ public abstract partial class BaseHides : Item, ICommodity
         _resource = resource;
     }
 
-    public override double DefaultWeight => 5.0;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 5.0;
 
     [SerializableField(0, fieldChanged: nameof(OnResourceChanged))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
@@ -100,7 +104,10 @@ public partial class Hides : BaseHides, IScissorable
             return false;
         }
 
-        ScissorHelper(from, new Leather(), 1);
+        var output = new Leather();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }
@@ -128,7 +135,10 @@ public partial class SpinedHides : BaseHides, IScissorable
             return false;
         }
 
-        ScissorHelper(from, new SpinedLeather(), 1);
+        var output = new SpinedLeather();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }
@@ -156,7 +166,10 @@ public partial class HornedHides : BaseHides, IScissorable
             return false;
         }
 
-        ScissorHelper(from, new HornedLeather(), 1);
+        var output = new HornedLeather();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }
@@ -184,7 +197,10 @@ public partial class BarbedHides : BaseHides, IScissorable
             return false;
         }
 
-        ScissorHelper(from, new BarbedLeather(), 1);
+        var output = new BarbedLeather();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }

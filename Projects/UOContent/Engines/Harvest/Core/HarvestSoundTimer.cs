@@ -1,3 +1,5 @@
+using System;
+
 namespace Server.Engines.Harvest
 {
     public class HarvestSoundTimer : Timer
@@ -12,8 +14,8 @@ namespace Server.Engines.Harvest
 
         public HarvestSoundTimer(
             Mobile from, Item tool, HarvestSystem system, HarvestDefinition def, object toHarvest,
-            object locked, bool last
-        ) : base(def.EffectSoundDelay)
+            object locked, bool last, TimeSpan? delay = null
+        ) : base(delay ?? def.EffectSoundDelay)
         {
             m_From = from;
             m_Tool = tool;

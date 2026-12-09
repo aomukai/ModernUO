@@ -112,10 +112,6 @@ namespace Server.Mobiles
                 {
                     SpillAcid(target, amt);
                     from.SendLocalizedMessage(1070820); // The creature spills a pool of acidic slime!
-                    if (Mana > 14)
-                    {
-                        Mana -= 15;
-                    }
                 }
             }
 

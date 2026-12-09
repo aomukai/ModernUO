@@ -115,6 +115,7 @@ public abstract partial class BaseTool : Item, IUsesRemaining, ICraftable
             list.Add(1060636); // exceptional
         }
 
+        TradeSkillHooks.ToolProperties?.Invoke(this, list);
         list.Add(1060584, _usesRemaining); // uses remaining: ~1_val~
     }
 
@@ -150,6 +151,7 @@ public abstract partial class BaseTool : Item, IUsesRemaining, ICraftable
     {
         if (IsChildOf(from.Backpack) || Parent == from)
         {
+            if (TradeSkillHooks.ToolUsed?.Invoke(from, this) == true) { return; }
             var system = CraftSystem;
 
             var num = system.CanCraft(from, this, null);

@@ -27,72 +27,8 @@ public partial class HousePlacementTool : Item
             return;
         }
 
-        from.SendGump(new HousePlacementCategoryGump());
-    }
-}
-
-public class HousePlacementCategoryGump : StaticGump<HousePlacementCategoryGump>
-{
-    private const int LabelColor = 0x7FFF;
-
-    public override bool Singleton => true;
-
-    public HousePlacementCategoryGump() : base(50, 50)
-    {
-    }
-
-    protected override void BuildLayout(ref StaticGumpBuilder builder)
-    {
-        builder.AddPage();
-
-        builder.AddBackground(0, 0, 270, 145, 5054);
-
-        builder.AddImageTiled(10, 10, 250, 125, 2624);
-        builder.AddAlphaRegion(10, 10, 250, 125);
-
-        builder.AddHtmlLocalized(10, 10, 250, 20, 1060239, LabelColor); // <CENTER>HOUSE PLACEMENT TOOL</CENTER>
-
-        builder.AddButton(10, 110, 4017, 4019, 0);
-        builder.AddHtmlLocalized(45, 110, 150, 20, 3000363, LabelColor); // Close
-
-        builder.AddButton(10, 40, 4005, 4007, 1);
-        builder.AddHtmlLocalized(45, 40, 200, 20, 1060390, LabelColor); // Classic Houses
-
-        builder.AddButton(10, 60, 4005, 4007, 2);
-        builder.AddHtmlLocalized(45, 60, 200, 20, 1060391, LabelColor); // 2-Story Customizable Houses
-
-        builder.AddButton(10, 80, 4005, 4007, 3);
-        builder.AddHtmlLocalized(45, 80, 200, 20, 1060392, LabelColor); // 3-Story Customizable Houses
-    }
-
-    public override void OnResponse(NetState sender, in RelayInfo info)
-    {
-        var from = sender.Mobile;
-        if (!from.CheckAlive() || from.Backpack?.FindItemByType<HousePlacementTool>() == null)
-        {
-            return;
-        }
-
-        switch (info.ButtonID)
-        {
-            case 1: // Classic Houses
-                {
-                    var entry = Core.EJ ? HousePlacementEntry.HousesEJ : HousePlacementEntry.ClassicHouses;
-                    from.SendGump(new HousePlacementListGump(from, entry));
-
-                    break;
-                }
-            case 2: // 2-Story Customizable Houses
-                {
-                    from.SendGump(new HousePlacementListGump(from, HousePlacementEntry.TwoStoryFoundations));
-                    break;
-                }
-            case 3: // 3-Story Customizable Houses
-                {
-                    from.SendGump(new HousePlacementListGump(from, HousePlacementEntry.ThreeStoryFoundations));
-                    break;
-                }
-        }
+        var entries = Core.EJ ? HousePlacementEntry.HousesEJ : HousePlacementEntry.ClassicHouses;
+        from.SendGump(new HousePlacementListGump(from, entries));
     }
 }
 
@@ -188,15 +124,7 @@ public class HousePlacementListGump : DynamicGump
 
         var index = info.ButtonID - 1;
 
-        if (index < 0 || index >= _entries.Length)
-        {
-            _from.SendGump(new HousePlacementCategoryGump());
-        }
-        else if (_from.AccessLevel < AccessLevel.GameMaster && BaseHouse.HasAccountHouse(_from))
-        {
-            _from.SendLocalizedMessage(501271); // You already own a house, you may not place another!
-        }
-        else
+        if (index >= 0 && index < _entries.Length && HousingContentHooks.CanPlace(_from))
         {
             _from.Target = new NewHousePlacementTarget(_entries, _entries[index]);
         }
@@ -1977,8 +1905,20 @@ public class HousePlacementEntry
         }
 
         var center = prevHouse.Location;
+        var map = prevHouse.Map;
 
         prevHouse.Delete();
+
+        if (from.Map != map)
+        {
+            from.SendMessage("Return to the original facet and start a new house placement.");
+            return;
+        }
+
+        if (!HousingContentHooks.CanPlace(from))
+        {
+            return;
+        }
 
         var res = HousePlacement.Check(from, MultiID, center, out var toMove, HouseDirection);
 
@@ -1986,55 +1926,48 @@ public class HousePlacementEntry
         {
             case HousePlacementResult.Valid:
                 {
-                    if (from.AccessLevel < AccessLevel.GameMaster && BaseHouse.HasAccountHouse(from))
+                    var house = ConstructHouse(from);
+
+                    if (house == null)
                     {
-                        from.SendLocalizedMessage(501271); // You already own a house, you may not place another!
+                        return;
+                    }
+
+                    house.Price = Cost;
+
+                    if (from.AccessLevel >= AccessLevel.GameMaster)
+                    {
+                        from.SendMessage(
+                            $"{Cost} gold would have been withdrawn from your bank if you were not a GM."
+                        );
+                    }
+                    else if (Banker.Withdraw(from, Cost))
+                    {
+                        // ~1_AMOUNT~ gold has been withdrawn from your bank box.
+                        from.SendLocalizedMessage(1060398, Cost.ToString());
                     }
                     else
                     {
-                        var house = ConstructHouse(from);
+                        house.RemoveKeys(from);
+                        house.Delete();
+                        // You do not have the funds available in your bank box to purchase this house.  Try placing a smaller house, or adding gold or checks to your bank box.
+                        from.SendLocalizedMessage(1060646);
+                        return;
+                    }
 
-                        if (house == null)
+                    house.MoveToWorld(center, from.Map);
+
+                    for (var i = 0; i < toMove.Count; ++i)
+                    {
+                        object o = toMove[i];
+
+                        if (o is Mobile mobile)
                         {
-                            return;
+                            mobile.Location = house.BanLocation;
                         }
-
-                        house.Price = Cost;
-
-                        if (from.AccessLevel >= AccessLevel.GameMaster)
+                        else if (o is Item item)
                         {
-                            from.SendMessage(
-                                $"{Cost} gold would have been withdrawn from your bank if you were not a GM."
-                            );
-                        }
-                        else if (Banker.Withdraw(from, Cost))
-                        {
-                            // ~1_AMOUNT~ gold has been withdrawn from your bank box.
-                            from.SendLocalizedMessage(1060398, Cost.ToString());
-                        }
-                        else
-                        {
-                            house.RemoveKeys(from);
-                            house.Delete();
-                            // You do not have the funds available in your bank box to purchase this house.  Try placing a smaller house, or adding gold or checks to your bank box.
-                            from.SendLocalizedMessage(1060646);
-                            return;
-                        }
-
-                        house.MoveToWorld(center, from.Map);
-
-                        for (var i = 0; i < toMove.Count; ++i)
-                        {
-                            object o = toMove[i];
-
-                            if (o is Mobile mobile)
-                            {
-                                mobile.Location = house.BanLocation;
-                            }
-                            else if (o is Item item)
-                            {
-                                item.Location = house.BanLocation;
-                            }
+                            item.Location = house.BanLocation;
                         }
                     }
 
@@ -2082,6 +2015,11 @@ public class HousePlacementEntry
             return false;
         }
 
+        if (!HousingContentHooks.CanPlace(from))
+        {
+            return false;
+        }
+
         var center = new Point3D(p.X - Offset.X, p.Y - Offset.Y, p.Z - Offset.Z);
         var res = HousePlacement.Check(from, MultiID, center, out var toMove, HouseDirection);
 
@@ -2089,57 +2027,48 @@ public class HousePlacementEntry
         {
             case HousePlacementResult.Valid:
                 {
-                    if (from.AccessLevel < AccessLevel.GameMaster && BaseHouse.HasAccountHouse(from))
+                    from.SendLocalizedMessage(1011576); // This is a valid location.
+
+                    var prev = new PreviewHouse(MultiID);
+
+                    var mcl = prev.Components;
+
+                    var banLoc = new Point3D(center.X + mcl.Min.X, center.Y + mcl.Max.Y + 1, center.Z);
+
+                    for (var i = 0; i < mcl.List.Length; ++i)
                     {
-                        from.SendLocalizedMessage(501271); // You already own a house, you may not place another!
-                    }
-                    else
-                    {
-                        from.SendLocalizedMessage(1011576); // This is a valid location.
+                        var entry = mcl.List[i];
 
-                        var prev = new PreviewHouse(MultiID);
+                        int itemID = entry.ItemId;
 
-                        var mcl = prev.Components;
-
-                        var banLoc = new Point3D(center.X + mcl.Min.X, center.Y + mcl.Max.Y + 1, center.Z);
-
-                        for (var i = 0; i < mcl.List.Length; ++i)
+                        if (itemID >= 0xBA3 && itemID <= 0xC0E)
                         {
-                            var entry = mcl.List[i];
-
-                            int itemID = entry.ItemId;
-
-                            if (itemID >= 0xBA3 && itemID <= 0xC0E)
-                            {
-                                banLoc = new Point3D(center.X + entry.OffsetX, center.Y + entry.OffsetY, center.Z);
-                                break;
-                            }
+                            banLoc = new Point3D(center.X + entry.OffsetX, center.Y + entry.OffsetY, center.Z);
+                            break;
                         }
-
-                        for (var i = 0; i < toMove.Count; ++i)
-                        {
-                            object o = toMove[i];
-
-                            if (o is Mobile mobile)
-                            {
-                                mobile.Location = banLoc;
-                            }
-                            else if (o is Item item)
-                            {
-                                item.Location = banLoc;
-                            }
-                        }
-
-                        prev.MoveToWorld(center, from.Map);
-
-                        from.SendGump(
-                            new CondemnWarningGump(okay => PlacementWarning_Callback(from, okay, prev))
-                        );
-
-                        return true;
                     }
 
-                    break;
+                    for (var i = 0; i < toMove.Count; ++i)
+                    {
+                        object o = toMove[i];
+
+                        if (o is Mobile mobile)
+                        {
+                            mobile.Location = banLoc;
+                        }
+                        else if (o is Item item)
+                        {
+                            item.Location = banLoc;
+                        }
+                    }
+
+                    prev.MoveToWorld(center, from.Map);
+
+                    from.SendGump(
+                        new CondemnWarningGump(okay => PlacementWarning_Callback(from, okay, prev))
+                    );
+
+                    return true;
                 }
             case HousePlacementResult.BadItem:
             case HousePlacementResult.BadLand:

@@ -19,10 +19,16 @@ public static class Insurance
         ServerFeatureFlags.InsuranceEnabled = ServerConfiguration.GetSetting("insurance.enable", Core.AOS);
     }
 
-    public static int GetInsuranceCost(Mobile from, Item item) => 600;
+    public static int GetInsuranceCost(Mobile from, Item item) => InsuranceContentHooks.Cost?.Invoke(from, item) ?? 600;
 
     public static void CheckInsuranceBeforeDeath(Mobile from)
     {
+        if (InsuranceContentHooks.BeforeDeath != null)
+        {
+            InsuranceContentHooks.BeforeDeath(from);
+            return;
+        }
+
         if (!Enabled)
         {
             return;
@@ -47,6 +53,12 @@ public static class Insurance
 
     public static void CheckInsuranceOnDeath(Mobile from)
     {
+        if (InsuranceContentHooks.AfterDeath != null)
+        {
+            InsuranceContentHooks.AfterDeath(from);
+            return;
+        }
+
         if (!Enabled || !_insuranceContexts.Remove(from, out var context))
         {
             return;
@@ -67,6 +79,11 @@ public static class Insurance
 
     public static bool CheckItemInsuranceOnDeath(PlayerMobile from, Item item)
     {
+        if (InsuranceContentHooks.DeathItem != null)
+        {
+            return InsuranceContentHooks.DeathItem(from, item);
+        }
+
         if (!Enabled || !item.Insured)
         {
             return false;
@@ -118,6 +135,11 @@ public static class Insurance
 
     public static bool CanInsure(Mobile from, Item item)
     {
+        if (InsuranceContentHooks.Eligible != null)
+        {
+            return InsuranceContentHooks.Eligible(from, item);
+        }
+
         if (!Enabled)
         {
             return false;
@@ -174,6 +196,12 @@ public static class Insurance
 
     public static void ToggleItemInsurance(Mobile from, Item item, bool target)
     {
+        if (InsuranceContentHooks.Toggle != null)
+        {
+            InsuranceContentHooks.Toggle(from, item, target);
+            return;
+        }
+
         if (item?.IsChildOf(from) != true)
         {
             if (target)
@@ -271,6 +299,12 @@ public static class Insurance
 
     public static void OpenItemInsuranceMenu(Mobile from)
     {
+        if (InsuranceContentHooks.OpenMenu != null)
+        {
+            InsuranceContentHooks.OpenMenu(from);
+            return;
+        }
+
         if (!from.CheckAlive() || from.NetState == null)
         {
             return;

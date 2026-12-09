@@ -922,7 +922,7 @@ namespace Server.Spells
                 bcFrom?.AlterSpellDamageTo(target, ref damageGiven);
                 bcTarget?.AlterSpellDamageFrom(from, ref damageGiven);
 
-                target.Damage(damageGiven, from);
+                target.Damage(ClassGearHooks.DirectSpellDamage?.Invoke(target, from, damageGiven) ?? damageGiven, from);
 
                 bcFrom?.OnDamageSpell(target, damageGiven);
 
@@ -998,7 +998,7 @@ namespace Server.Spells
 
                 StaminaSystem.DFA = dfa;
 
-                var damageGiven = AOS.Damage(target, from, dmg, phys, fire, cold, pois, nrgy, chaos);
+                var damageGiven = AOS.Damage(target, from, dmg, false, phys, fire, cold, pois, nrgy, chaos, spellDamage: true);
                 Mysticism.SpellPlagueSpell.OnMobileDamaged(target);
 
                 StaminaSystem.DFA = DFAlgorithm.Standard;
@@ -1074,7 +1074,7 @@ namespace Server.Spells
                 (m_From as BaseCreature)?.AlterSpellDamageTo(m_Target, ref m_Damage);
                 (m_Target as BaseCreature)?.AlterSpellDamageFrom(m_From, ref m_Damage);
 
-                m_Target.Damage(m_Damage);
+                m_Target.Damage(ClassGearHooks.DirectSpellDamage?.Invoke(m_Target, m_From, m_Damage) ?? m_Damage, m_From);
                 m_Spell?.RemoveDelayedDamageContext(m_Target);
             }
         }

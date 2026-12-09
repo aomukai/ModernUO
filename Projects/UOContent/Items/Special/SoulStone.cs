@@ -1,6 +1,5 @@
 using System;
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Factions;
 using Server.Gumps;
 using Server.Mobiles;
@@ -998,26 +997,16 @@ public partial class BlueSoulstone : SoulStone
     }
 }
 
-[SerializationGenerator(0, false)]
-public partial class RedSoulstone : SoulStone, IRewardItem
+[SerializationGenerator(1, false)]
+public partial class RedSoulstone : SoulStone
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public RedSoulstone(string account = null): base(account, 0x32F3, 0x32F4)
     {
     }
 
-    public override void GetProperties(IPropertyList list)
+    private void MigrateFrom(V0Content content)
     {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076217); // 1st Year Veteran Reward
-        }
+        // The previous version stored only the retired item flag.
     }
 }

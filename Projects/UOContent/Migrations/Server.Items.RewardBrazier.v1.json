@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "type": "Server.Items.RewardBrazier",
+  "properties": [
+    {
+      "name": "Fire",
+      "type": "Server.Item",
+      "rule": "SerializableInterfaceMigrationRule"
+    }
+  ]
+}

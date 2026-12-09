@@ -83,6 +83,11 @@ public abstract partial class Food : Item
 
     public static bool FillHunger(Mobile from, int fillFactor)
     {
+        if (Server.Mobiles.ClassFoodHooks.NoHunger?.Invoke(from) == true)
+        {
+            return true;
+        }
+
         if (from.Hunger >= 20)
         {
             from.SendLocalizedMessage(500867); // You are simply too full to eat any more!

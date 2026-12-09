@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 using Server.Network;
 
@@ -7,6 +8,9 @@ namespace Server.Items;
 [Flippable(0x1765, 0x1767)]
 public partial class UncutCloth : Item, IScissorable, IDyable, ICommodity
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     [Constructible]
     public UncutCloth(int amount = 1) : base(0x1767)
     {
@@ -14,7 +18,7 @@ public partial class UncutCloth : Item, IScissorable, IDyable, ICommodity
         Amount = amount;
     }
 
-    public override double DefaultWeight => 0.1;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 0.1;
     int ICommodity.DescriptionNumber => LabelNumber;
     bool ICommodity.IsDeedable => true;
 
@@ -37,7 +41,10 @@ public partial class UncutCloth : Item, IScissorable, IDyable, ICommodity
             return false;
         }
 
-        ScissorHelper(from, new Bandage(), 1);
+        var output = new Bandage();
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, output, 1, scissors);
+        if (result.HasValue) { return result.Value; }
+        ScissorHelper(from, output, 1);
 
         return true;
     }

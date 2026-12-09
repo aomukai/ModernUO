@@ -29,6 +29,8 @@ namespace Server.Engines.Craft
         public int LastGroupIndex { get; set; }
 
         public bool DoNotColor { get; set; }
+        public bool FilterBySkill { get; set; }
+        public bool FilterByMaterials { get; set; }
 
         public CraftMarkOption MarkOption { get; set; }
 

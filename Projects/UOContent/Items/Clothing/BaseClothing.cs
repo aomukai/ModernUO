@@ -26,7 +26,7 @@ namespace Server.Items
     public abstract partial class BaseClothing
         : Item, IDyable, IScissorable, IFactionItem, ICraftable, IWearableDurability, IAosItem
     {
-        private bool ShouldSerializeResource() => _resource != DefaultResource;
+        private bool ShouldSerializeResource() => _resource != DefaultResource || ClassGearHooks.PersistResource?.Invoke(this) == true;
 
         [SerializedIgnoreDupe]
         [SerializableField(1, setter: "private")]
@@ -70,10 +70,12 @@ namespace Server.Items
 
         [EncodedInt]
         [InvalidateProperties]
-        [SerializableField(5)]
+        [SerializableField(5, fieldChanged: nameof(MaximumDurabilityChanged))]
         [SaveFlag(nameof(ShouldSerializeMaxHitPoints))]
         [SerializedCommandProperty(AccessLevel.GameMaster)]
         private int _maxHitPoints;
+
+        private void MaximumDurabilityChanged(int oldValue, int newValue) => ClassGearHooks.DurabilityChanged?.Invoke(this);
 
         private bool ShouldSerializeMaxHitPoints() => _maxHitPoints != 0;
 
@@ -237,6 +239,11 @@ namespace Server.Items
 
         public virtual bool Scissor(Mobile from, Scissors scissors)
         {
+            if (!ClassEconomyHooks.AllowLegacySalvage(from, this))
+            {
+                return false;
+            }
+
             if (!IsChildOf(from.Backpack))
             {
                 from.SendLocalizedMessage(502437); // Items you wish to cut must be in your backpack.
@@ -300,7 +307,8 @@ namespace Server.Items
             {
                 if (value != _hitPoints && MaxHitPoints > 0)
                 {
-                    _hitPoints = value;
+                    _hitPoints = ClassGearHooks.KeepBroken?.Invoke(this) == true ? Math.Max(0, value) : value;
+                    ClassGearHooks.DurabilityChanged?.Invoke(this);
 
                     if (_hitPoints < 0)
                     {
@@ -324,12 +332,17 @@ namespace Server.Items
 
         public virtual int OnHit(BaseWeapon weapon, int damageTaken)
         {
+            if (ClassGearHooks.KeepBroken?.Invoke(this) == true && _hitPoints <= 0)
+            {
+                return damageTaken;
+            }
+
             var absorbed = Utility.RandomMinMax(1, 4);
 
             // Don't go below zero
             damageTaken = Math.Min(absorbed, damageTaken);
 
-            if (Utility.Random(100) < 25) // 25% chance to lower durability
+            if (ClassGearHooks.WearAllowed?.Invoke(this) != false && Utility.Random(100) < 25) // 25% chance to lower durability
             {
                 if (Core.AOS && ClothingAttributes.SelfRepair > Utility.Random(10))
                 {
@@ -361,7 +374,7 @@ namespace Server.Items
                             HitPoints = 0;
                         }
 
-                        if (wear > 0)
+                        if (wear > 0 && ClassGearHooks.KeepBroken?.Invoke(this) != true)
                         {
                             if (_maxHitPoints > wear)
                             {
@@ -412,6 +425,11 @@ namespace Server.Items
 
         public override bool CanEquip(Mobile from)
         {
+            if (ClassGearHooks.CanEquip?.Invoke(this, from) == false)
+            {
+                return false;
+            }
+
             if (!from.Player || from.AccessLevel >= AccessLevel.GameMaster)
             {
                 return base.CanEquip(from);
@@ -422,7 +440,7 @@ namespace Server.Items
                 return false;
             }
 
-            if (RequiredRace != null && from.Race != RequiredRace)
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && RequiredRace != null && from.Race != RequiredRace)
             {
                 if (RequiredRace == Race.Elf)
                 {
@@ -436,7 +454,7 @@ namespace Server.Items
                 return false;
             }
 
-            if (!AllowMaleWearer && !from.Female)
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !AllowMaleWearer && !from.Female)
             {
                 if (AllowFemaleWearer)
                 {
@@ -450,7 +468,7 @@ namespace Server.Items
                 return false;
             }
 
-            if (!AllowFemaleWearer && from.Female)
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !AllowFemaleWearer && from.Female)
             {
                 if (AllowMaleWearer)
                 {
@@ -476,7 +494,8 @@ namespace Server.Items
             return base.CanEquip(from);
         }
 
-        public int ComputeStatReq(StatType type) => AOS.Scale(StrRequirement, 100 - GetLowerStatReq());
+        public int ComputeStatReq(StatType type) => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.StrengthRequirement)
+            ?? AOS.Scale(StrRequirement, 100 - GetLowerStatReq());
 
         public int ComputeStatBonus(StatType type) =>
             type switch
@@ -533,7 +552,7 @@ namespace Server.Items
 
                 if (item is BaseClothing clothing)
                 {
-                    if (clothing.RequiredRace != null && m.Race != clothing.RequiredRace)
+                    if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(clothing) != true && clothing.RequiredRace != null && m.Race != clothing.RequiredRace)
                     {
                         if (clothing.RequiredRace == Race.Elf)
                         {
@@ -546,7 +565,7 @@ namespace Server.Items
 
                         m.AddToBackpack(clothing);
                     }
-                    else if (!clothing.AllowMaleWearer && !m.Female && m.AccessLevel < AccessLevel.GameMaster)
+                    else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(clothing) != true && !clothing.AllowMaleWearer && !m.Female && m.AccessLevel < AccessLevel.GameMaster)
                     {
                         if (clothing.AllowFemaleWearer)
                         {
@@ -559,7 +578,7 @@ namespace Server.Items
 
                         m.AddToBackpack(clothing);
                     }
-                    else if (!clothing.AllowFemaleWearer && m.Female && m.AccessLevel < AccessLevel.GameMaster)
+                    else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(clothing) != true && !clothing.AllowFemaleWearer && m.Female && m.AccessLevel < AccessLevel.GameMaster)
                     {
                         if (clothing.AllowMaleWearer)
                         {
@@ -701,7 +720,13 @@ namespace Server.Items
 
         public override void GetProperties(IPropertyList list)
         {
+            if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+            {
+                return;
+            }
+
             base.GetProperties(list);
+
 
             if (_crafter != null)
             {
@@ -767,6 +792,11 @@ namespace Server.Items
 
         public override void OnSingleClick(Mobile from)
         {
+            if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+            {
+                LabelTo(from, "Unidentified equipment");
+                return;
+            }
             if (!Core.UOTD)
             {
                 OnSingleClickPreUOTD(from);

@@ -72,6 +72,12 @@ namespace Server.Misc
                 points = 0;
             }
 
+            if (Core.SA && from is PlayerMobile { Race: var race } && race == Race.Gargoyle)
+            {
+                // One tick per 10 / (1 + points) seconds gives a base rate of 3 hits per second.
+                points += 29;
+            }
+
             if (TransformationSpellHelper.UnderTransformation(from, typeof(HorrificBeastSpell)))
             {
                 points += 20;

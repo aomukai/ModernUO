@@ -55,7 +55,6 @@ public abstract partial class BasePigmentsOfTokuno : Item, IUsesRemaining
 
     private static readonly Type[] m_DyableHeritageItems =
     {
-        typeof(ChargerOfTheFallen),
         typeof(SamuraiHelm),
         typeof(HolySword),
         typeof(LeggingsOfEmbers),

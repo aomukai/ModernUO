@@ -1,33 +1,17 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 
 namespace Server.Items;
 
 [Furniture]
-[SerializationGenerator(0)]
-public partial class CommodityDeedBox : BaseContainer, IRewardItem
+[SerializationGenerator(1)]
+public partial class CommodityDeedBox : BaseContainer
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public CommodityDeedBox() : base(0x9AA) => Hue = 0x47;
 
     public override double DefaultWeight => 4.0;
     public override int LabelNumber => 1080523; // Commodity Deed Box
     public override int DefaultGumpID => 0x43;
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076217); // 1st Year Veteran Reward
-        }
-    }
 
     public static CommodityDeedBox Find(Item deed)
     {
@@ -39,5 +23,10 @@ public partial class CommodityDeedBox : BaseContainer, IRewardItem
         }
 
         return parent as CommodityDeedBox;
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

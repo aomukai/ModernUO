@@ -1,15 +1,19 @@
-using ModernUO.Serialization;
+using System.IO;
 
 namespace Server.Mobiles
 {
     [TypeAlias("Server.Mobiles.Polarbear")]
-    [SerializationGenerator(0, false)]
-    public partial class PolarBear : BaseCreature
+    public class PolarBear : BaseMount
     {
+        private const int RidingGraphic = 0x3EC5;
+        // Old records begin with Mobile's non-negative version. New records contain the full BaseMount payload.
+        private const int MountedSaveFormat = -1;
+
+        public PolarBear(Serial serial) : base(serial) { }
+
         [Constructible]
-        public PolarBear() : base(AIType.AI_Animal, FightMode.Aggressor)
+        public PolarBear() : base(213, RidingGraphic, AIType.AI_Animal, FightMode.Aggressor)
         {
-            Body = 213;
             BaseSoundID = 0xA3;
 
             SetStr(116, 140);
@@ -39,7 +43,33 @@ namespace Server.Mobiles
 
             Tamable = true;
             ControlSlots = 1;
-            MinTameSkill = 35.1;
+            MinTameSkill = 100.0;
+        }
+
+        public override void Serialize(IGenericWriter writer)
+        {
+            writer.Write(MountedSaveFormat);
+            base.Serialize(writer);
+        }
+
+        public override void Deserialize(IGenericReader reader)
+        {
+            if (reader.ReadInt() == MountedSaveFormat)
+            {
+                base.Deserialize(reader);
+                return;
+            }
+
+            reader.Seek(-sizeof(int), SeekOrigin.Current);
+            DeserializeFormerCreature(reader);
+            reader.ReadInt(); // PolarBear version 0 stored no fields.
+            Timer.DelayCall(() =>
+            {
+                if (Deleted) return;
+                InternalItem = new MountItem(this, RidingGraphic) { Hue = Hue };
+                MinTameSkill = 100.0;
+                this.MarkDirty();
+            });
         }
 
         public override string CorpseName => "a polar bear corpse";

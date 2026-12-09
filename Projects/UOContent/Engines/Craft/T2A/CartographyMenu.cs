@@ -12,7 +12,7 @@ public class CartographyMenu : ItemListMenu
     private readonly BaseTool _tool;
 
     public CartographyMenu(Mobile from, BaseTool tool)
-        : base("What kind of map?", BuildFilteredEntries(from))
+        : base("What kind of map?", BuildFilteredEntries(from), WorkshopMenuId)
     {
         _tool = tool;
     }

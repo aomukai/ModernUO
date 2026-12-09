@@ -42,7 +42,7 @@ namespace Server.Spells.Third
                     // That did not need to be unlocked.
                     Caster.LocalOverheadMessage(MessageType.Regular, 0x3B2, 503101);
                 }
-                else if (p is not LockableContainer cont)
+                else if (p is not LockableContainer cont || cont.IsWorldLootChest)
                 {
                     Caster.SendLocalizedMessage(501666); // You can't unlock that!
                 }

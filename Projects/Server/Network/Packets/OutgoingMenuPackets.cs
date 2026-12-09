@@ -56,7 +56,7 @@ public static class OutgoingMenuPackets
         writer.Write((byte)0x7C); // Packet ID
         writer.Seek(2, SeekOrigin.Current);
         writer.Write(menu.Serial);
-        writer.Write((ushort)0);
+        writer.Write(menu.MenuId);
 
         writer.Write((byte)questionLength);
 

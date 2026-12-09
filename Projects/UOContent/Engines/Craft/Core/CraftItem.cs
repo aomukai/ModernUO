@@ -580,6 +580,25 @@ namespace Server.Engines.Craft
         public bool ConsumeRes(
             Mobile from, Type typeRes, CraftSystem craftSystem, ref int resHue, ref int maxAmount,
             ConsumeType consumeType, ref TextDefinition message, bool isFailure
+        ) => ConsumeRes(from, typeRes, craftSystem, ref resHue, ref maxAmount, consumeType, ref message, isFailure, true);
+
+        internal bool HasMaterials(Mobile from, CraftSystem system, Type selected)
+        {
+            int hue = 0, amount = 0;
+            TextDefinition message = null;
+            return ConsumeRes(from, selected, system, ref hue, ref amount, ConsumeType.None, ref message, false, false);
+        }
+
+        internal bool MeetsMaterialSkill(Mobile from, CraftSystem system, Type selected)
+        {
+            var resources = UseSubRes2 ? system.CraftSubRes2 : system.CraftSubRes;
+            return selected == null || !Resources.Exists(res => res.ItemType == resources.ResType)
+                || resources.SearchFor(selected) is not { } resource || from.Skills[system.MainSkill].Base >= resource.RequiredSkill;
+        }
+
+        private bool ConsumeRes(
+            Mobile from, Type typeRes, CraftSystem craftSystem, ref int resHue, ref int maxAmount,
+            ConsumeType consumeType, ref TextDefinition message, bool isFailure, bool checkRequirements
         )
         {
             var ourPack = from.Backpack;
@@ -589,19 +608,19 @@ namespace Server.Engines.Craft
                 return false;
             }
 
-            if (NeedHeat && !Find(from, m_HeatSources))
+            if (checkRequirements && NeedHeat && !Find(from, m_HeatSources))
             {
                 message = 1044487; // You must be near a fire source to cook.
                 return false;
             }
 
-            if (NeedOven && !Find(from, m_Ovens))
+            if (checkRequirements && NeedOven && !Find(from, m_Ovens))
             {
                 message = 1044493; // You must be near an oven to bake that.
                 return false;
             }
 
-            if (NeedMill && !Find(from, m_Mills))
+            if (checkRequirements && NeedMill && !Find(from, m_Mills))
             {
                 message = 1044491; // You must be near a flour mill to do that.
                 return false;
@@ -627,7 +646,7 @@ namespace Server.Engines.Craft
 
                     var subResource = resCol.SearchFor(baseType);
 
-                    if (subResource != null && from.Skills[craftSystem.MainSkill].Base < subResource.RequiredSkill)
+                    if (checkRequirements && subResource != null && from.Skills[craftSystem.MainSkill].Base < subResource.RequiredSkill)
                     {
                         message = subResource.Message;
                         return false;
@@ -867,6 +886,8 @@ namespace Server.Engines.Craft
             var valMainSkill = 0.0;
 
             allRequiredSkills = true;
+            if (gainSkills && !TradeSkillHooks.CheckRecipe(from, craftSystem, this, null))
+            { allRequiredSkills = false; return 0; }
 
             for (var i = 0; i < Skills.Count; i++)
             {
@@ -899,7 +920,7 @@ namespace Server.Engines.Craft
                 return 0;
             }
 
-            var minChance = craftSystem.GetChanceAtMin(this);
+            var minChance = TradeSkillHooks.MinimumChance?.Invoke(from, craftSystem, this) ?? craftSystem.GetChanceAtMin(this);
 
             var chance = minChance + (valMainSkill - minMainSkill) / (maxMainSkill - minMainSkill) * (1.0 - minChance);
 
@@ -913,6 +934,7 @@ namespace Server.Engines.Craft
 
         public void Craft(Mobile from, CraftSystem craftSystem, Type typeRes, BaseTool tool)
         {
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool, true)) { return; }
             if (!from.BeginAction<CraftSystem>())
             {
                 from.SendLocalizedMessage(500119); // You must wait to perform another action
@@ -972,6 +994,7 @@ namespace Server.Engines.Craft
                 return;
             }
 
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool)) { from.EndAction<CraftSystem>(); return; }
             var badCraft = craftSystem.CanCraft(from, tool, ItemType);
 
             if (badCraft > 0)
@@ -1003,7 +1026,7 @@ namespace Server.Engines.Craft
 
             var context = craftSystem.GetContext(from);
 
-            context?.OnMade(this);
+            context?.OnMade(TradeSkillHooks.CatalogueHistory?.Invoke(from, this) ?? this);
 
             var iMin = craftSystem.MinCraftEffect;
             var iMax = craftSystem.MaxCraftEffect - iMin + 1;
@@ -1018,6 +1041,7 @@ namespace Server.Engines.Craft
         /// </summary>
         public void Craft(Mobile from, CraftSystem craftSystem, Type typeRes, BaseTool tool, int resHue)
         {
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool, true)) { return; }
             if (!from.BeginAction<CraftSystem>())
             {
                 from.SendLocalizedMessage(500119); // You must wait to perform another action
@@ -1061,6 +1085,7 @@ namespace Server.Engines.Craft
                 return;
             }
 
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool)) { from.EndAction<CraftSystem>(); return; }
             var badCraft = craftSystem.CanCraft(from, tool, ItemType);
 
             if (badCraft > 0)
@@ -1088,7 +1113,7 @@ namespace Server.Engines.Craft
             }
 
             var context = craftSystem.GetContext(from);
-            context?.OnMade(this);
+            context?.OnMade(TradeSkillHooks.CatalogueHistory?.Invoke(from, this) ?? this);
 
             var iMin = craftSystem.MinCraftEffect;
             var iMax = craftSystem.MaxCraftEffect - iMin + 1;
@@ -1149,7 +1174,7 @@ namespace Server.Engines.Craft
         /// </summary>
         private bool ConsumeHuedRes(
             Mobile from, Type typeRes, CraftSystem craftSystem, int targetHue,
-            ref int resHue, ConsumeType consumeType
+            ref int resHue, ConsumeType consumeType, bool isFailure = false
         )
         {
             var ourPack = from.Backpack;
@@ -1193,6 +1218,8 @@ namespace Server.Engines.Craft
                     }
                 }
 
+                if (isFailure && !craftSystem.ConsumeOnFailure(from, baseType, this)) { amount = 0; }
+                else if (isFailure && !Core.UOTD) { amount -= amount / 2; }
                 if (consumeType == ConsumeType.Half)
                 {
                     amount = Math.Max(1, amount / 2);
@@ -1309,11 +1336,19 @@ namespace Server.Engines.Craft
             };
         }
 
+        public bool ConsumeSelectedResources(Mobile from, Type typeRes, CraftSystem system, int targetHue,
+            ref int hue, ref int amount, ConsumeType consume, ref TextDefinition message, bool failure = false) =>
+            targetHue < 0
+                ? ConsumeRes(from, typeRes, system, ref hue, ref amount, consume, ref message, failure)
+                : ConsumeHuedRes(from, typeRes, system, targetHue, ref hue, consume, failure);
+
         public void CompleteCraft(
             int quality, bool makersMark, Mobile from, CraftSystem craftSystem, Type typeRes,
             BaseTool tool, CustomCraft customCraft
         )
         {
+            if (TradeSkillHooks.CompleteCraft?.Invoke(from, craftSystem, this, typeRes, tool, -1, null) == true) { return; }
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool)) { return; }
             var badCraft = craftSystem.CanCraft(from, tool, ItemType);
 
             if (badCraft > 0)
@@ -1408,7 +1443,7 @@ namespace Server.Engines.Craft
 
                 if (tool != null)
                 {
-                    tool.UsesRemaining--;
+                    TradeSkillHooks.SpendUse(from, tool, ItemType);
 
                     if (craftSystem is DefBlacksmithy)
                     {
@@ -1437,16 +1472,16 @@ namespace Server.Engines.Craft
                 Item item;
                 if (customCraft != null)
                 {
-                    item = customCraft.CompleteCraft(out num);
+                    item = ItemOrigins.Create(ItemOrigin.Crafted, () => customCraft.CompleteCraft(out num));
                 }
                 else if (typeof(MapItem).IsAssignableFrom(ItemType) && from.Map != Map.Trammel && from.Map != Map.Felucca)
                 {
-                    item = new IndecipherableMap();
+                    item = ItemOrigins.Create(ItemOrigin.Crafted, () => new IndecipherableMap());
                     from.SendLocalizedMessage(1070800); // The map you create becomes mysteriously indecipherable.
                 }
                 else
                 {
-                    item = ItemType.CreateInstance<Item>();
+                    item = ItemOrigins.Create(ItemOrigin.Crafted, () => ItemType.CreateInstance<Item>());
                 }
 
                 if (item != null)
@@ -1608,7 +1643,7 @@ namespace Server.Engines.Craft
 
             if (tool != null)
             {
-                tool.UsesRemaining--;
+                TradeSkillHooks.SpendUse(from, tool, ItemType);
 
                 if (tool.UsesRemaining < 1 && tool.BreakOnDepletion)
                 {
@@ -1643,6 +1678,8 @@ namespace Server.Engines.Craft
             BaseTool tool, CustomCraft customCraft, int targetHue
         )
         {
+            if (TradeSkillHooks.CompleteCraft?.Invoke(from, craftSystem, this, typeRes, tool, targetHue, null) == true) { return; }
+            if (!TradeSkillHooks.CheckRecipe(from, craftSystem, this, tool)) { return; }
             var badCraft = craftSystem.CanCraft(from, tool, ItemType);
 
             if (badCraft > 0)
@@ -1707,7 +1744,7 @@ namespace Server.Engines.Craft
 
                 if (tool != null)
                 {
-                    tool.UsesRemaining--;
+                    TradeSkillHooks.SpendUse(from, tool, ItemType);
 
                     if (craftSystem is DefBlacksmithy)
                     {
@@ -1736,11 +1773,11 @@ namespace Server.Engines.Craft
                 Item item;
                 if (customCraft != null)
                 {
-                    item = customCraft.CompleteCraft(out num);
+                    item = ItemOrigins.Create(ItemOrigin.Crafted, () => customCraft.CompleteCraft(out num));
                 }
                 else
                 {
-                    item = ItemType.CreateInstance<Item>();
+                    item = ItemOrigins.Create(ItemOrigin.Crafted, () => ItemType.CreateInstance<Item>());
                 }
 
                 if (item != null)
@@ -1811,7 +1848,7 @@ namespace Server.Engines.Craft
 
             if (tool != null)
             {
-                tool.UsesRemaining--;
+                TradeSkillHooks.SpendUse(from, tool, ItemType);
 
                 if (tool.UsesRemaining < 1 && tool.BreakOnDepletion)
                 {
@@ -1846,6 +1883,7 @@ namespace Server.Engines.Craft
             private readonly Type m_TypeRes;
             private readonly int m_ResHue;
             private int m_iCount;
+            private readonly object _transaction;
 
             public InternalTimer(
                 Mobile from, CraftSystem craftSystem, CraftItem craftItem, Type typeRes, BaseTool tool,
@@ -1860,10 +1898,17 @@ namespace Server.Engines.Craft
                 m_TypeRes = typeRes;
                 m_Tool = tool;
                 m_ResHue = resHue;
+                _transaction = TradeSkillHooks.BeginCraft?.Invoke(from, craftSystem, craftItem, typeRes, tool, resHue);
             }
 
             protected override void OnTick()
             {
+                if (!TradeSkillHooks.CheckRecipe(m_From, m_CraftSystem, m_CraftItem, m_Tool))
+                {
+                    m_From.EndAction<CraftSystem>();
+                    Stop();
+                    return;
+                }
                 m_iCount++;
 
                 m_From.DisruptiveAction();
@@ -1889,6 +1934,13 @@ namespace Server.Engines.Craft
                         m_From.SendLocalizedMessage(badCraft);
                     }
 
+                    return;
+                }
+
+                if (TradeSkillHooks.CompleteCraft?.Invoke(m_From, m_CraftSystem, m_CraftItem, m_TypeRes,
+                    m_Tool, m_ResHue, _transaction) == true)
+                {
+                    CraftGump.RefreshFilters(m_From, m_CraftSystem, m_Tool);
                     return;
                 }
 
@@ -1969,7 +2021,7 @@ namespace Server.Engines.Craft
 
         public static void ShowCraftMenu(Mobile from, CraftSystem system, BaseTool tool, TextDefinition message = null)
         {
-            if (T2ACraftSystem.Enabled)
+            if (T2ACraftSystem.Enabled && !TradeSkillHooks.Independent(from))
             {
                 // T2A: Don't reopen menu. Player double-clicks tool to restart.
                 if (message != null)

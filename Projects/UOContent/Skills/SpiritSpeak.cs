@@ -13,6 +13,11 @@ namespace Server.SkillHandlers
 
         public static TimeSpan OnUse(Mobile m)
         {
+            if (m is Server.Mobiles.BaseCreature creature && Server.Mobiles.ClassCombatHooks.CreatureSupportAllowed?.Invoke(creature) == false)
+            {
+                return TimeSpan.Zero;
+            }
+
             if (Core.AOS)
             {
                 Spell spell = new SpiritSpeakSpell(m);

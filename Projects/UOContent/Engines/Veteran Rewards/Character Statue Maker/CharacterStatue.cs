@@ -1,10 +1,8 @@
 using System;
 using System.Runtime.CompilerServices;
 using ModernUO.Serialization;
-using Server.Accounting;
 using Server.Collections;
 using Server.ContextMenus;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Items;
 using Server.Multis;
@@ -39,8 +37,8 @@ public enum StatueMaterial
     Light
 }
 
-[SerializationGenerator(1)]
-public partial class CharacterStatue : Mobile, IRewardItem
+[SerializationGenerator(2)]
+public partial class CharacterStatue : Mobile
 {
     private int m_Animation;
     private int m_Frames;
@@ -57,10 +55,6 @@ public partial class CharacterStatue : Mobile, IRewardItem
     [SerializableField(5)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private CharacterStatuePlinth _plinth;
-
-    [SerializableField(6)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     public CharacterStatue(Mobile from, StatueType statueType)
     {
@@ -192,7 +186,7 @@ public partial class CharacterStatue : Mobile, IRewardItem
         SculptedOn = reader.ReadDateTime();
 
         Plinth = reader.ReadEntity<CharacterStatuePlinth>();
-        IsRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
     }
 
     [AfterDeserialization(false)]
@@ -235,7 +229,6 @@ public partial class CharacterStatue : Mobile, IRewardItem
 
             deed.Statue = this;
             deed.StatueType = _statueType;
-            deed.IsRewardItem = IsRewardItem;
 
             Plinth?.Delete();
 
@@ -382,19 +375,24 @@ public partial class CharacterStatue : Mobile, IRewardItem
             }
         }
     }
+
+    private void MigrateFrom(V1Content content)
+    {
+        _statueType = content.StatueType;
+        _pose = content.Pose;
+        _material = content.Material;
+        _sculptedBy = content.SculptedBy;
+        _sculptedOn = content.SculptedOn;
+        _plinth = content.Plinth;
+    }
 }
 
-[SerializationGenerator(1)]
-public partial class CharacterStatueDeed : Item, IRewardItem
+[SerializationGenerator(2)]
+public partial class CharacterStatueDeed : Item
 {
     [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private CharacterStatue _statue;
-
-    [InvalidateProperties]
-    [SerializableField(2)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     public CharacterStatueDeed(CharacterStatue statue) : base(0x14F0)
     {
@@ -403,7 +401,6 @@ public partial class CharacterStatueDeed : Item, IRewardItem
         if (statue != null)
         {
             _statueType = statue.StatueType;
-            _isRewardItem = statue.IsRewardItem;
         }
 
         LootType = LootType.Blessed;
@@ -448,11 +445,6 @@ public partial class CharacterStatueDeed : Item, IRewardItem
     {
         base.GetProperties(list);
 
-        if (_isRewardItem)
-        {
-            list.Add(1076222); // 6th Year Veteran Reward
-        }
-
         if (Statue != null)
         {
             list.Add(1076231, Statue.Name); // Statue of ~1_Name~
@@ -461,22 +453,6 @@ public partial class CharacterStatueDeed : Item, IRewardItem
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (from.Account is Account acct && from.AccessLevel == AccessLevel.Player)
-        {
-            var time = TimeSpan.FromDays(RewardSystem.RewardInterval.TotalDays * 6) - acct.AccountAge;
-
-            if (time > TimeSpan.Zero)
-            {
-                from.SendLocalizedMessage(
-                    1008126,
-                    true,
-                    Math.Ceiling(time.TotalDays / RewardSystem.RewardInterval.TotalDays)
-                        .ToString()
-                ); // Your account is not old enough to use this item. Months until you can use this item :
-                return;
-            }
-        }
-
         if (IsChildOf(from.Backpack))
         {
             if (!from.IsBodyMod)
@@ -507,7 +483,13 @@ public partial class CharacterStatueDeed : Item, IRewardItem
 
         _statueType = (StatueType)reader.ReadInt();
         _statue = reader.ReadEntity<CharacterStatue>();
-        _isRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
+    }
+
+    private void MigrateFrom(V1Content content)
+    {
+        _statueType = content.StatueType;
+        _statue = content.Statue;
     }
 }
 
@@ -562,11 +544,6 @@ public class CharacterStatueTarget : Target
             var plinth = new CharacterStatuePlinth(statue);
 
             house.Addons.Add(plinth);
-
-            if (_maker is IRewardItem rewardItem)
-            {
-                statue.IsRewardItem = rewardItem.IsRewardItem;
-            }
 
             statue.Plinth = plinth;
             plinth.MoveToWorld(loc, map);

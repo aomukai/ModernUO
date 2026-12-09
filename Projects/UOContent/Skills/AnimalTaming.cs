@@ -23,6 +23,8 @@ namespace Server.SkillHandlers
 
         public static TimeSpan OnUse(Mobile m)
         {
+            if (ClassMountHooks.CanUseTaming?.Invoke(m) == false)
+                return TimeSpan.Zero;
             m.RevealingAction();
 
             m.Target = new InternalTarget();
@@ -126,6 +128,9 @@ namespace Server.SkillHandlers
                     return;
                 }
 
+                if (ClassMountHooks.CanTame?.Invoke(from, creature) == false)
+                    return;
+
                 if (!creature.Tamable)
                 {
                     // That creature cannot be tamed.
@@ -161,7 +166,7 @@ namespace Server.SkillHandlers
                     return;
                 }
 
-                if (from.Followers + creature.ControlSlots > from.FollowersMax)
+                if (ClassMountHooks.Tamed == null && from.Followers + creature.ControlSlots > from.FollowersMax)
                 {
                     from.SendLocalizedMessage(1049611); // You have too many followers to tame that creature.
                     return;
@@ -174,14 +179,14 @@ namespace Server.SkillHandlers
                     return;
                 }
 
-                if (MustBeSubdued(creature))
+                if (MustBeSubdued(creature) && ClassMountHooks.CalmTaming?.Invoke(from, creature) != true)
                 {
                     // You must subdue this creature before you can tame it!
                     creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 1054025, from.NetState);
                     return;
                 }
 
-                if (!(CheckMastery(from, creature) || from.Skills.AnimalTaming.Value >= creature.MinTameSkill))
+                if (!(CheckMastery(from, creature) || from.Skills.AnimalTaming.Value >= (ClassMountHooks.TameSkill?.Invoke(from, creature) ?? creature.MinTameSkill)))
                 {
                     // You have no chance of taming this creature.
                     creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502806, from.NetState);
@@ -205,7 +210,7 @@ namespace Server.SkillHandlers
                     // Someone else is already taming this.
                     creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502802, from.NetState);
                 }
-                else if (creature.CanAngerOnTame && Utility.RandomDouble() < 0.95)
+                else if (creature.CanAngerOnTame && ClassMountHooks.CalmTaming?.Invoke(from, creature) != true && Utility.RandomDouble() < 0.95)
                 {
                     // You seem to anger the beast!
                     creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 502805, from.NetState);
@@ -328,7 +333,7 @@ namespace Server.SkillHandlers
                         m_Creature.PrivateOverheadMessage(MessageType.Regular, 0x3B2, 1005615, m_Tamer.NetState);
                         Stop();
                     }
-                    else if (MustBeSubdued(m_Creature))
+                    else if (MustBeSubdued(m_Creature) && ClassMountHooks.CalmTaming?.Invoke(m_Tamer, m_Creature) != true)
                     {
                         m_BeingTamed.Remove(m_Creature);
                         m_Tamer.NextSkillTime = Core.TickCount;
@@ -393,7 +398,8 @@ namespace Server.SkillHandlers
                             m_Tamer.CheckTargetSkill(SkillName.AnimalLore, m_Creature, 0.0, 120.0);
                         }
 
-                        var minSkill = m_Creature.MinTameSkill + m_Creature.Owners.Count * 6.0;
+                        var minSkill = (ClassMountHooks.TameSkill?.Invoke(m_Tamer, m_Creature) ?? m_Creature.MinTameSkill)
+                                       + m_Creature.Owners.Count * 6.0;
 
                         if (minSkill > -24.9 && CheckMastery(m_Tamer, m_Creature))
                         {
@@ -405,6 +411,9 @@ namespace Server.SkillHandlers
                         if (CheckMastery(m_Tamer, m_Creature) || alreadyOwned ||
                             m_Tamer.CheckTargetSkill(SkillName.AnimalTaming, m_Creature, minSkill - 25.0, minSkill + 25.0))
                         {
+                            if (ClassMountHooks.Tamed?.Invoke(m_Tamer, m_Creature) == true)
+                                return;
+
                             if (m_Creature.Owners.Count == 0) // First tame
                             {
                                 if (m_Creature is GreaterDragon)

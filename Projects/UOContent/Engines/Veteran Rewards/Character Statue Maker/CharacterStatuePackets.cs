@@ -15,9 +15,8 @@
 
 using System;
 using System.Buffers;
-using Server.Network;
 
-namespace Server.Engines.VeteranRewards
+namespace Server.Network
 {
     public static class CharacterStatuePackets
     {

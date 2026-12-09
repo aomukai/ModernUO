@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 
 namespace Server.Items;
@@ -6,6 +7,9 @@ namespace Server.Items;
 [Flippable(0x1bdd, 0x1be0)]
 public partial class Log : Item, ICommodity, IAxe
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     [Constructible]
     public Log(int amount = 1) : this(CraftResource.RegularWood, amount)
     {
@@ -26,7 +30,7 @@ public partial class Log : Item, ICommodity, IAxe
         Hue = CraftResources.GetHue(resource);
     }
 
-    public override double DefaultWeight => 2.0;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 2.0;
 
     [SerializableField(0, fieldChanged: nameof(OnResourceChanged))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
@@ -38,7 +42,7 @@ public partial class Log : Item, ICommodity, IAxe
         Hue = CraftResources.GetHue(newValue);
     }
 
-    public virtual bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 0, new Board());
+    public virtual bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 0, new Board(), axe);
 
     int ICommodity.DescriptionNumber => CraftResources.IsStandard(_resource)
         ? LabelNumber
@@ -74,7 +78,7 @@ public partial class Log : Item, ICommodity, IAxe
         };
     }
 
-    public virtual bool TryCreateBoards(Mobile from, double skill, Item item)
+    public virtual bool TryCreateBoards(Mobile from, double skill, Item item, BaseAxe axe = null)
     {
         if (Deleted || !from.CanSee(this))
         {
@@ -89,6 +93,8 @@ public partial class Log : Item, ICommodity, IAxe
             return false;
         }
 
+        var result = MaterialProcessHooks.Cut?.Invoke(from, this, item, 1, axe);
+        if (result.HasValue) { return result.Value; }
         ScissorHelper(from, item, 1, false);
         return true;
     }
@@ -102,7 +108,7 @@ public partial class HeartwoodLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new HeartwoodBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new HeartwoodBoard(), axe);
 }
 
 [SerializationGenerator(0, false)]
@@ -113,7 +119,7 @@ public partial class BloodwoodLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new BloodwoodBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new BloodwoodBoard(), axe);
 }
 
 [SerializationGenerator(0, false)]
@@ -124,7 +130,7 @@ public partial class FrostwoodLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new FrostwoodBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 100, new FrostwoodBoard(), axe);
 }
 
 [SerializationGenerator(0, false)]
@@ -135,7 +141,7 @@ public partial class OakLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 65, new OakBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 65, new OakBoard(), axe);
 }
 
 [SerializationGenerator(0, false)]
@@ -146,7 +152,7 @@ public partial class AshLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 80, new AshBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 80, new AshBoard(), axe);
 }
 
 [SerializationGenerator(0, false)]
@@ -157,5 +163,5 @@ public partial class YewLog : Log
     {
     }
 
-    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 95, new YewBoard());
+    public override bool Axe(Mobile from, BaseAxe axe) => TryCreateBoards(from, 95, new YewBoard(), axe);
 }

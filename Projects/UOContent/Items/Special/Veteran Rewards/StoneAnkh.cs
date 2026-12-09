@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Network;
@@ -17,25 +16,11 @@ public partial class StoneAnkhComponent : AddonComponent
 
     public override bool ForceShowProperties => ObjectPropertyList.Enabled;
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Addon is StoneAnkh { IsRewardItem: true })
-        {
-            list.Add(1076221); // 5th Year Veteran Reward
-        }
-    }
 }
 
-[SerializationGenerator(0)]
-public partial class StoneAnkh : BaseAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class StoneAnkh : BaseAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public StoneAnkh(bool east = true)
     {
@@ -52,24 +37,11 @@ public partial class StoneAnkh : BaseAddon, IRewardItem
     }
 
     public override BaseAddonDeed Deed =>
-        new StoneAnkhDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new StoneAnkhDeed();
 
     public override void OnChop(Mobile from)
     {
         from.SendLocalizedMessage(500489); // You can't use an axe on that.
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Core.ML && _isRewardItem)
-        {
-            list.Add(1076221); // 5th Year Veteran Reward
-        }
     }
 
     public override void OnComponentUsed(AddonComponent c, Mobile from)
@@ -92,16 +64,16 @@ public partial class StoneAnkh : BaseAddon, IRewardItem
             from.SendLocalizedMessage(1049784);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class StoneAnkhDeed : BaseAddonDeed, IRewardItem
+[SerializationGenerator(1)]
+public partial class StoneAnkhDeed : BaseAddonDeed
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     private bool _east;
 
     [Constructible]
@@ -110,18 +82,10 @@ public partial class StoneAnkhDeed : BaseAddonDeed, IRewardItem
     public override int LabelNumber => 1049773; // deed for a stone ankh
 
     public override BaseAddon Addon =>
-        new StoneAnkh(_east)
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new StoneAnkh(_east);
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             StoneAnkhGump.DisplayTo(from, this);
@@ -135,16 +99,6 @@ public partial class StoneAnkhDeed : BaseAddonDeed, IRewardItem
     private void SendTarget(Mobile m)
     {
         base.OnDoubleClick(m);
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076221); // 5th Year Veteran Reward
-        }
     }
 
     private class StoneAnkhGump : StaticGump<StoneAnkhGump>
@@ -197,5 +151,10 @@ public partial class StoneAnkhDeed : BaseAddonDeed, IRewardItem
             South,
             East
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

@@ -114,7 +114,7 @@ public abstract partial class BaseAI
             OrderType.Unfriend => IssueUnfriend(previous, interruptedTarget),
             OrderType.Guard    => IssueGuard(resuming),
             OrderType.Attack   => IssueAttack(resuming),
-            OrderType.Release  => IssueRelease(),
+            OrderType.Release  => IssueRelease(issuer),
             OrderType.Stay     => IssueStay(resuming),
             OrderType.Stop     => IssueStop(previous),
             OrderType.Follow   => IssueFollow(resuming),
@@ -381,6 +381,10 @@ public abstract partial class BaseAI
 
     private OrderType IssueTransfer()
     {
+        if (ClassMercenaryHooks.KeepEquipment?.Invoke(Mobile) == true)
+        {
+            return PersistentOrder;
+        }
         if (Mobile.IsDeadPet)
         {
             return PersistentOrder;
@@ -473,8 +477,12 @@ public abstract partial class BaseAI
     }
 
     // SetControlMaster(null) assigns ControlOrder = None underneath; the funnel keeps that write.
-    private OrderType IssueRelease()
+    private OrderType IssueRelease(Mobile issuer)
     {
+        if (ClassMercenaryHooks.ReleaseOrder?.Invoke(Mobile, issuer) == true)
+        {
+            return Mobile.Map == Map.Internal ? OrderType.None : PersistentOrder;
+        }
         if (Mobile.Summoned)
         {
             Mobile.Kill();
@@ -705,7 +713,7 @@ public abstract partial class BaseAI
             {
                 WalkMobileRange(controlMaster, 1, 1, GuardRange);
             }
-            else
+            else if (Mobile.WandersWhileGuarding)
             {
                 WalkRandom(3, 1, 1);
             }
@@ -788,14 +796,18 @@ public abstract partial class BaseAI
         var anchor = controlMaster ?? Mobile;
 
         var current = Mobile.Combatant;
-        var best = !IsGuardAlly(current) && IsValidCombatant(current) ? current : null;
+        var best = !IsGuardAlly(current) && IsValidCombatant(current)
+            && ClassCombatHooks.GuardTarget?.Invoke(Mobile, current) != false ? current : null;
         var bestDist = best?.GetDistanceToSqrt(anchor) ?? double.MaxValue;
 
-        foreach (var aggr in Mobile.GetMobilesInRange(Mobile.RangePerception))
+        foreach (var aggr in Mobile.GetMobilesInRange(Mobile.CombatPerception))
         {
-            if (aggr == best || IsGuardAlly(aggr) ||
+            // null retains ordinary pet behavior; true additionally permits
+            // proactive class-minion acquisition; false excludes all routes.
+            var permission = ClassCombatHooks.GuardTarget?.Invoke(Mobile, aggr);
+            if (aggr == best || IsGuardAlly(aggr) || permission == false ||
                 aggr.IsDeadBondedPet || !aggr.Alive ||
-                aggr.Combatant != Mobile && (controlMaster == null || aggr.Combatant != controlMaster))
+                permission != true && aggr.Combatant != Mobile && (controlMaster == null || aggr.Combatant != controlMaster))
             {
                 continue;
             }
@@ -818,7 +830,8 @@ public abstract partial class BaseAI
                 var aggressor = aggressors[i].Attacker;
 
                 if (aggressor == best || aggressor?.Deleted != false || IsGuardAlly(aggressor) || !aggressor.Alive ||
-                    aggressor.IsDeadBondedPet || !Mobile.InRange(aggressor, Mobile.RangePerception))
+                    ClassCombatHooks.GuardTarget?.Invoke(Mobile, aggressor) == false ||
+                    aggressor.IsDeadBondedPet || !Mobile.InRange(aggressor, Mobile.CombatPerception))
                 {
                     continue;
                 }

@@ -45,7 +45,7 @@ public class MountRegionTests
 
             if (ethereal)
             {
-                statue = new EtherealHorse { IsRewardItem = false };
+                statue = new EtherealHorse;
                 player.Backpack.DropItem(statue);
                 Assert.Same(player.Backpack, statue.Parent);
                 Assert.Equal(allowed, statue.Validate(player));

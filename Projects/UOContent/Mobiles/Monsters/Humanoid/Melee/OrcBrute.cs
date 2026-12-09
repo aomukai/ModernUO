@@ -103,7 +103,7 @@ namespace Server.Mobiles
         {
             var map = target.Map;
 
-            if (map == null || map == Map.Internal)
+            if (map == null || map == Map.Internal || ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) == false)
             {
                 return;
             }

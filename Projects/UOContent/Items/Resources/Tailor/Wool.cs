@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 using Server.Targeting;
 
@@ -6,6 +7,9 @@ namespace Server.Items;
 [SerializationGenerator(0, false)]
 public partial class Wool : Item, IDyable
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     [Constructible]
     public Wool(int amount = 1) : base(0xDF8)
     {
@@ -13,7 +17,7 @@ public partial class Wool : Item, IDyable
         Amount = amount;
     }
 
-    public override double DefaultWeight => 4.0;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 4.0;
 
     public bool Dye(Mobile from, DyeTub sender)
     {
@@ -81,6 +85,7 @@ public partial class Wool : Item, IDyable
                 }
                 else
                 {
+                    if (MaterialProcessHooks.Spin?.Invoke(from, m_Wool, wheel) == true) { return; }
                     m_Wool.Consume();
                     wheel.BeginSpin(m_Wool.OnSpun, from, m_Wool.Hue);
                 }

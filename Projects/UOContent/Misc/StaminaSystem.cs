@@ -137,7 +137,7 @@ public static class StaminaSystem
 
     private static bool IsEthereal(IHasSteps m, out PlayerMobile pm)
     {
-        if (m is not EtherealMount and not VirtualMountItem)
+        if (m is not VirtualMountItem)
         {
             pm = null;
             return false;
@@ -346,9 +346,10 @@ public static class StaminaSystem
             return;
         }
 
-        if (AdditionalLossWhenBelow > 0 && from.Stam / Math.Max(from.StamMax, 1.0) < AdditionalLossWhenBelow)
+        if (AdditionalLossWhenBelow > 0 && from.Stam / Math.Max(from.StamMax, 1.0) < AdditionalLossWhenBelow
+            && (from is not PlayerMobile player || ClassCombatHooks.Enabled?.Invoke(player) != true))
         {
-            --from.Stam;
+            from.Stam -= ClassCombatHooks.RunningStaminaCost?.Invoke(from, 1) ?? 1;
         }
 
         if (CannotRunWhenFatigued && from.Stam <= 0)
@@ -373,7 +374,7 @@ public static class StaminaSystem
 
             if (steps > maxSteps)
             {
-                --pm.Stam;
+                pm.Stam -= ClassCombatHooks.RunningStaminaCost?.Invoke(pm, 1) ?? 1;
                 stepsTaken.Steps = 0;
             }
 

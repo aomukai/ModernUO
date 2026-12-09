@@ -12,5 +12,11 @@ public partial class Citrine : Item
         Amount = amount;
     }
 
+    public override void GetProperties(IPropertyList list)
+    {
+        base.GetProperties(list);
+        ClassGearHooks.Properties?.Invoke(this, list);
+    }
+
     public override double DefaultWeight => 0.1;
 }

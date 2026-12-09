@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Mobiles;
 using Server.Network;
@@ -7,18 +6,13 @@ using Server.Targeting;
 
 namespace Server.Items;
 
-[SerializationGenerator(0, false)]
-public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
+[SerializationGenerator(1, false)]
+public partial class WeaponEngravingTool : Item, IUsesRemaining
 {
     [InvalidateProperties]
     [SerializableField(0)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _usesRemaining;
-
-    [InvalidateProperties]
-    [SerializableField(1)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     [Constructible]
     public WeaponEngravingTool(int uses = 10) : base(0x32F8)
@@ -37,10 +31,16 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
         set { }
     }
 
+    private bool CarriedBy(Mobile from) => !Deleted && from is { Alive: true, Backpack: not null } && IsChildOf(from.Backpack);
+
+    private bool CanEngrave(Mobile from, BaseWeapon weapon) =>
+        CarriedBy(from) && _usesRemaining > 0 && weapon is { Deleted: false } && weapon.IsChildOf(from.Backpack);
+
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
+        if (!CarriedBy(from))
         {
+            from.SendLocalizedMessage(1042001); // That must be in your pack for you to use it.
             return;
         }
 
@@ -80,11 +80,6 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
     {
         base.GetProperties(list);
 
-        if (_isRewardItem)
-        {
-            list.Add(1076224); // 8th Year Veteran Reward
-        }
-
         if (ShowUsesRemaining)
         {
             list.Add(1060584, _usesRemaining); // uses remaining: ~1_val~
@@ -93,7 +88,8 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
 
     public virtual void Recharge(Mobile from, Mobile guildmaster)
     {
-        if (from.Backpack == null)
+        if (!CarriedBy(from) || _usesRemaining > 0 || guildmaster != null &&
+            (guildmaster.Deleted || guildmaster.Map != from.Map || !from.InRange(guildmaster, 3)))
         {
             return;
         }
@@ -102,12 +98,7 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
 
         if (guildmaster != null)
         {
-            if (_usesRemaining > 0)
-            {
-                // I can only help with this if you are carrying an engraving tool that needs repair.s
-                guildmaster.Say(1076164);
-            }
-            else if (diamond != null && Banker.Withdraw(from, 100000))
+            if (diamond != null && Banker.Withdraw(from, 100000))
             {
                 diamond.Consume();
                 UsesRemaining = 10;
@@ -172,7 +163,7 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
                 return;
             }
 
-            if (targeted is BaseWeapon item)
+            if (targeted is BaseWeapon item && _tool.CanEngrave(from, item))
             {
                 WeaponEngravingToolGump.DisplayTo(from, _tool, item);
             }
@@ -228,7 +219,7 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
 
         public override void OnResponse(NetState state, in RelayInfo info)
         {
-            if (_tool?.Deleted != false || _target?.Deleted != false)
+            if (!_tool.CanEngrave(state.Mobile, _target))
             {
                 return;
             }
@@ -335,5 +326,10 @@ public partial class WeaponEngravingTool : Item, IUsesRemaining, IRewardItem
             Cancel,
             Confirm
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        _usesRemaining = content.UsesRemaining;
     }
 }

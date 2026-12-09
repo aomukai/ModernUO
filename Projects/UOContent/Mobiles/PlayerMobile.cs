@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ModernUO.CodeGeneratedEvents;
@@ -54,14 +54,14 @@ namespace Server.Mobiles
         SandMining = 0x00000004,
         StoneMining = 0x00000008,
         ToggleMiningStone = 0x00000010,
-        KarmaLocked = 0x00000020,
+        // 0x00000020 was the legacy karma lock.
         AutoRenewInsurance = 0x00000040,
         UseOwnFilter = 0x00000080,
         PagingSquelched = 0x00000200,
         Young = 0x00000400,
         AcceptGuildInvites = 0x00000800,
         DisplayChampionTitle = 0x00001000,
-        HasStatReward = 0x00002000,
+        // 0x00002000 was the veteran stat-cap reward.
         RefuseTrades = 0x00004000
     }
 
@@ -229,7 +229,7 @@ namespace Server.Mobiles
 
         public BlockMountType MountBlockReason => _mountBlock?.MountBlockReason ?? BlockMountType.None;
 
-        public override int MaxWeight => (Core.ML && Race == Race.Human ? 100 : 40) + (int)(3.5 * Str);
+        public override int MaxWeight => (Core.ML && Race == Race.Human ? 100 : 40) + (int)(3.5 * Str) + (ClassFoodHooks.CarryCapacity?.Invoke(this) ?? 0);
 
         public override double ArmorRating
         {
@@ -270,6 +270,9 @@ namespace Server.Mobiles
                 return 0;
             }
         }
+
+        public override int GetRacialSkillCapBonus(SkillName skill) =>
+            Core.SA && Race == Race.Gargoyle && skill == SkillName.Imbuing ? 50 : 0;
 
         public List<Item> EquipSnapshot { get; private set; }
 
@@ -433,9 +436,6 @@ namespace Server.Mobiles
         [CommandProperty(AccessLevel.GameMaster)]
         public int ToTItemsTurnedIn { get; set; }
 
-        [CommandProperty(AccessLevel.GameMaster)]
-        public int ToTTotalMonsterFame { get; set; }
-
         public int ExecutesLightningStrike { get; set; }
 
         [CommandProperty(AccessLevel.GameMaster)]
@@ -490,13 +490,6 @@ namespace Server.Mobiles
         }
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public bool KarmaLocked
-        {
-            get => GetFlag(PlayerFlag.KarmaLocked);
-            set => SetFlag(PlayerFlag.KarmaLocked, value);
-        }
-
-        [CommandProperty(AccessLevel.GameMaster)]
         public bool AutoRenewInsurance
         {
             get => GetFlag(PlayerFlag.AutoRenewInsurance);
@@ -518,13 +511,6 @@ namespace Server.Mobiles
         }
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public bool HasStatReward
-        {
-            get => GetFlag(PlayerFlag.HasStatReward);
-            set => SetFlag(PlayerFlag.HasStatReward, value);
-        }
-
-        [CommandProperty(AccessLevel.GameMaster)]
         public bool RefuseTrades
         {
             get => GetFlag(PlayerFlag.RefuseTrades);
@@ -542,6 +528,10 @@ namespace Server.Mobiles
         {
             get
             {
+                if (ClassCombatHooks.ResourceMaximum?.Invoke(this, 0) is { } classMaximum)
+                {
+                    return classMaximum;
+                }
                 int strBase;
                 var strOffs = GetStatOffset(StatType.Str);
 
@@ -571,18 +561,18 @@ namespace Server.Mobiles
         }
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public override int StamMax => base.StamMax + AosAttributes.GetValue(this, AosAttribute.BonusStam);
+        public override int StamMax => ClassCombatHooks.ResourceMaximum?.Invoke(this, 1) ?? (base.StamMax + AosAttributes.GetValue(this, AosAttribute.BonusStam));
 
         [CommandProperty(AccessLevel.GameMaster)]
-        public override int ManaMax => base.ManaMax + AosAttributes.GetValue(this, AosAttribute.BonusMana) +
-                                       (Core.ML && Race == Race.Elf ? 20 : 0);
+        public override int ManaMax => ClassCombatHooks.ResourceMaximum?.Invoke(this, 2) ?? (base.ManaMax + AosAttributes.GetValue(this, AosAttribute.BonusMana) +
+                                       (Core.ML && Race == Race.Elf ? 20 : 0));
 
         [CommandProperty(AccessLevel.GameMaster)]
         public override int Str
         {
             get
             {
-                if (Core.ML && AccessLevel == AccessLevel.Player)
+                if (ClassCombatHooks.Enabled?.Invoke(this) != true && Core.ML && AccessLevel == AccessLevel.Player)
                 {
                     return Math.Min(base.Str, 150);
                 }
@@ -597,7 +587,7 @@ namespace Server.Mobiles
         {
             get
             {
-                if (Core.ML && AccessLevel == AccessLevel.Player)
+                if (ClassCombatHooks.Enabled?.Invoke(this) != true && Core.ML && AccessLevel == AccessLevel.Player)
                 {
                     return Math.Min(base.Int, 150);
                 }
@@ -612,7 +602,7 @@ namespace Server.Mobiles
         {
             get
             {
-                if (Core.ML && AccessLevel == AccessLevel.Player)
+                if (ClassCombatHooks.Enabled?.Invoke(this) != true && Core.ML && AccessLevel == AccessLevel.Player)
                 {
                     return Math.Min(base.Dex, 150);
                 }
@@ -854,7 +844,7 @@ namespace Server.Mobiles
 
         public override bool OnDroppedItemToWorld(Item item, Point3D location)
         {
-            if (!base.OnDroppedItemToWorld(item, location))
+            if (ClassCombatHooks.ActionAllowed?.Invoke(this) == false || !base.OnDroppedItemToWorld(item, location))
             {
                 return false;
             }
@@ -1071,7 +1061,7 @@ namespace Server.Mobiles
                 }
 
                 var autoStabledCount = pm.AutoStabled?.Count ?? 0;
-                if (pm.Mounted && pm.Mount is not EtherealMount)
+                if (pm.Mounted)
                 {
                     autoStabledCount++;
                 }
@@ -1141,6 +1131,10 @@ namespace Server.Mobiles
         {
             ValidateEquipment();
             UpdateResistances();
+            if (Core.SA && (Race == Race.Gargoyle || oldRace == Race.Gargoyle))
+            {
+                Skills.Imbuing.Update();
+            }
         }
 
         public override void OnNetStateChanged()
@@ -1163,6 +1157,21 @@ namespace Server.Mobiles
             {
                 personal = LightLevel;
             }
+        }
+
+        public override bool CanRegenMana => base.CanRegenMana && ClassGearHooks.CanRegenerateMana?.Invoke(this) != false;
+
+        public override bool CanRegenHits => base.CanRegenHits && ClassGearHooks.CanRegenerateHits?.Invoke(this) != false;
+
+        public override void ComputeLightLevels(out int global, out int personal)
+        {
+            base.ComputeLightLevels(out global, out personal);
+            var adjusted = personal + (ClassGearHooks.LightBonus?.Invoke(this) ?? 0);
+            if (adjusted < 0)
+            {
+                global = Math.Clamp(global - adjusted, 0, 30);
+            }
+            personal = Math.Clamp(adjusted, 0, 30);
         }
 
         public override void CheckLightLevels(bool forceResend)
@@ -1364,7 +1373,7 @@ namespace Server.Mobiles
                         {
                             drop = true;
                         }
-                        else if (!weapon.CheckRace(Race))
+                        else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(weapon) != true && !weapon.CheckRace(Race))
                         {
                             drop = true;
                         }
@@ -1381,15 +1390,15 @@ namespace Server.Mobiles
                     {
                         var drop = false;
 
-                        if (!armor.AllowMaleWearer && !from.Female && from.AccessLevel < AccessLevel.GameMaster)
+                        if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.AllowMaleWearer && !from.Female && from.AccessLevel < AccessLevel.GameMaster)
                         {
                             drop = true;
                         }
-                        else if (!armor.AllowFemaleWearer && from.Female && from.AccessLevel < AccessLevel.GameMaster)
+                        else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.AllowFemaleWearer && from.Female && from.AccessLevel < AccessLevel.GameMaster)
                         {
                             drop = true;
                         }
-                        else if (!armor.CheckRace(Race))
+                        else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.CheckRace(Race))
                         {
                             drop = true;
                         }
@@ -1623,6 +1632,7 @@ namespace Server.Mobiles
 
         public override void OnSubItemAdded(Item item)
         {
+            InsuranceContentHooks.Received?.Invoke(this, item);
             if (AccessLevel < AccessLevel.GameMaster && item.IsChildOf(Backpack))
             {
                 var maxWeight = StaminaSystem.GetMaxWeight(this);
@@ -1639,6 +1649,10 @@ namespace Server.Mobiles
 
         public override bool CanBeHarmful(Mobile target, bool message, bool ignoreOurBlessedness)
         {
+            if (ClassCombatHooks.Friendly?.Invoke(this, target) == true)
+            {
+                return false;
+            }
             if (DesignContext != null || target is PlayerMobile mobile && mobile.DesignContext != null)
             {
                 return false;
@@ -1676,9 +1690,52 @@ namespace Server.Mobiles
 
         public override bool CheckContextMenuDisplay(IEntity target) => DesignContext == null;
 
+        public override Mobile Combatant
+        {
+            get => base.Combatant;
+            set => base.Combatant = value != null && ClassCombatHooks.Enabled?.Invoke(this) == true ? null : value;
+        }
+
+        public override void Attack(Mobile target)
+        {
+            if (ClassCombatHooks.Enabled?.Invoke(this) == true)
+            {
+                ClassCombatHooks.AttackRequested?.Invoke(this, target);
+                return;
+            }
+            base.Attack(target);
+        }
+
+        public override void OnWarmodeChanged()
+        {
+            base.OnWarmodeChanged();
+            if (Warmode && ClassCombatHooks.Enabled?.Invoke(this) == true)
+            {
+                Warmode = false;
+            }
+        }
+
+        public override int GetResistance(ResistanceType type) =>
+            ClassGearHooks.Resistance?.Invoke(this, type) ?? base.GetResistance(type);
+
+        public override bool EquipItem(Item item)
+        {
+            using var transaction = ClassGearHooks.EquipTransaction?.Invoke(this, item);
+            if (transaction?.Allowed == false)
+            {
+                return false;
+            }
+
+            var equipped = base.EquipItem(item);
+            transaction?.Complete(equipped);
+            return equipped;
+        }
+
         public override void OnItemAdded(Item item)
         {
+            InsuranceContentHooks.Received?.Invoke(this, item);
             base.OnItemAdded(item);
+            ClassCombatHooks.EquipmentChanged?.Invoke(this);
 
             if (item is BaseArmor or BaseWeapon)
             {
@@ -1694,6 +1751,7 @@ namespace Server.Mobiles
         public override void OnItemRemoved(Item item)
         {
             base.OnItemRemoved(item);
+            ClassCombatHooks.EquipmentChanged?.Invoke(this);
 
             if (item is BaseArmor or BaseWeapon)
             {
@@ -1716,6 +1774,11 @@ namespace Server.Mobiles
 
         public override bool Move(Direction d)
         {
+            if (ClassCombatHooks.MovementAllowed?.Invoke(this) == false)
+            {
+                return false;
+            }
+
             if (NetState != null)
             {
                 var gumps = NetState.GetGumps();
@@ -1738,8 +1801,15 @@ namespace Server.Mobiles
                 MovementImpl.IgnoreMovableImpassables = true;
             }
 
+            var previousMap = Map;
+            var previousLocation = Location;
             var res = base.Move(d);
             MovementImpl.IgnoreMovableImpassables = false;
+            if (res && Location != previousLocation)
+            {
+                ClassCombatHooks.Moved?.Invoke(this, d);
+                ClassCombatHooks.Walked?.Invoke(this, previousMap, previousLocation);
+            }
             return res;
         }
 
@@ -1768,8 +1838,19 @@ namespace Server.Mobiles
             return newX >= startX && newY >= startY && newX < endX && newY < endY && Map == foundation.Map;
         }
 
+        public override bool OnDragLift(Item item) => ClassCombatHooks.ActionAllowed?.Invoke(this) != false && base.OnDragLift(item);
+        public override bool OnDroppedItemInto(Item item, Container container, Point3D loc) => ClassCombatHooks.ActionAllowed?.Invoke(this) != false && base.OnDroppedItemInto(item, container, loc);
+        public override bool OnDroppedItemOnto(Item item, Item target) => ClassCombatHooks.ActionAllowed?.Invoke(this) != false && base.OnDroppedItemOnto(item, target);
+        public override bool OnDroppedItemToItem(Item item, Item target, Point3D loc) => ClassCombatHooks.ActionAllowed?.Invoke(this) != false && base.OnDroppedItemToItem(item, target, loc);
+        public override bool OnDroppedItemToMobile(Item item, Mobile target) => ClassCombatHooks.ActionAllowed?.Invoke(this) != false && base.OnDroppedItemToMobile(item, target);
+        public override void Use(Mobile target)
+        {
+            if (ClassCombatHooks.ActionAllowed?.Invoke(this) != false) { base.Use(target); }
+        }
+
         public override bool AllowItemUse(Item item)
         {
+            if (ClassCombatHooks.ActionAllowed?.Invoke(this) == false) { return false; }
             if (AccessLevel < FeatureFlagSettings.RequiredAccessLevel &&
                 FeatureFlagManager.IsItemUseBlocked(item.GetType(), out var reason))
             {
@@ -1782,6 +1863,7 @@ namespace Server.Mobiles
 
         public override bool AllowSkillUse(SkillName skill)
         {
+            if (ClassCombatHooks.ActionAllowed?.Invoke(this) == false) { return false; }
             if (AccessLevel < FeatureFlagSettings.RequiredAccessLevel
                 && FeatureFlagManager.IsSkillBlocked(skill, out var reason))
             {
@@ -2048,6 +2130,7 @@ namespace Server.Mobiles
 
         public override bool CheckEquip(Item item)
         {
+            if (ClassCombatHooks.ActionAllowed?.Invoke(this) == false) { return false; }
             if (AccessLevel < FeatureFlagSettings.RequiredAccessLevel
                 && FeatureFlagManager.IsItemEquipBlocked(item.GetType(), out var reason))
             {
@@ -2256,6 +2339,8 @@ namespace Server.Mobiles
 
         protected override void OnLocationChange(Point3D oldLocation)
         {
+            ClassCombatHooks.OccupancyChanged?.Invoke(this);
+            ClassMapHooks.LocationChanged?.Invoke(this);
             CheckLightLevels(false);
 
             DuelContext?.OnLocationChanged(this);
@@ -2297,20 +2382,24 @@ namespace Server.Mobiles
         }
 
         public override bool OnMoveOver(Mobile m) =>
-            m is BaseCreature creature && !creature.Controlled
+            ClassCombatHooks.PassThrough?.Invoke(this, m) == true ||
+            (m is BaseCreature creature && !creature.Controlled
                 ? !Alive || !creature.Alive || IsDeadBondedPet || creature.IsDeadBondedPet ||
                   Hidden && AccessLevel > AccessLevel.Player
                 : Region.IsPartOf<SafeZone>() && m is PlayerMobile pm &&
                 (pm.DuelContext == null || pm.DuelPlayer == null || !pm.DuelContext.Started || pm.DuelContext.Finished ||
-                 pm.DuelPlayer.Eliminated) || base.OnMoveOver(m);
+                 pm.DuelPlayer.Eliminated) || base.OnMoveOver(m));
 
         public override bool CheckShove(Mobile shoved) =>
+            ClassCombatHooks.PassThrough?.Invoke(this, shoved) == true ||
             IgnoreMobiles || shoved.IgnoreMobiles ||
             TransformationSpellHelper.UnderTransformation(shoved, typeof(WraithFormSpell)) ||
             base.CheckShove(shoved);
 
         protected override void OnMapChange(Map oldMap)
         {
+            ClassCombatHooks.OccupancyChanged?.Invoke(this);
+            ClassMapHooks.LocationChanged?.Invoke(this);
             if (Map != Faction.Facet && oldMap == Faction.Facet || Map == Faction.Facet && oldMap != Faction.Facet)
             {
                 InvalidateProperties();
@@ -2386,11 +2475,16 @@ namespace Server.Mobiles
 
             if (Alive && !wasAlive)
             {
+                ClassCombatHooks.OccupancyChanged?.Invoke(this);
                 var deathRobe = new DeathRobe();
 
                 if (!EquipItem(deathRobe))
                 {
                     deathRobe.Delete();
+                }
+                if (ClassCombatHooks.Enabled?.Invoke(this) == true)
+                {
+                    Hits = HitsMax;
                 }
             }
         }
@@ -2402,11 +2496,17 @@ namespace Server.Mobiles
 
         public override bool OnBeforeDeath()
         {
+            if (ClassCombatHooks.DeathAllowed?.Invoke(this) == false)
+            {
+                return false;
+            }
+
             var state = NetState;
 
             state?.CancelAllTrades();
 
             DropHolding();
+            Insurance.CheckInsuranceBeforeDeath(this);
 
             // During AOS+, insured/blessed items are moved out of their child containers and put directly into the backpack.
             // This fixes a "bug" where players put blessed items in nested bags and they were dropped on death
@@ -2420,7 +2520,6 @@ namespace Server.Mobiles
             }
 
             EquipSnapshot = [..Items];
-            Insurance.CheckInsuranceBeforeDeath(this);
 
             ReceivedHonorContext?.OnTargetKilled();
             SentHonorContext?.OnSourceKilled();
@@ -2480,6 +2579,7 @@ namespace Server.Mobiles
         public override void OnDeath(Container c)
         {
             base.OnDeath(c);
+            ClassCombatHooks.PlayerDied?.Invoke(this, c);
 
             EquipSnapshot = null;
 
@@ -2621,6 +2721,9 @@ namespace Server.Mobiles
             return base.MutateSpeech(hears, ref text, ref context);
         }
 
+        protected override bool AllowNpcSpeechCommands =>
+            AccessLevel > AccessLevel.Player || ClassCombatHooks.Enabled?.Invoke(this) != true;
+
         public override void DoSpeech(string text, int[] keywords, MessageType type, int hue)
         {
             if (Guilds.Guild.NewGuildSystem && type is MessageType.Guild or MessageType.Alliance)
@@ -2693,6 +2796,10 @@ namespace Server.Mobiles
 
         public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
         {
+            if (ClassCombatHooks.Friendly?.Invoke(from, this) == true)
+            {
+                return;
+            }
             var damageBonus = 1.0;
 
             if (EvilOmenSpell.EndEffect(this) && !ignoreEvilOmen)
@@ -2718,7 +2825,9 @@ namespace Server.Mobiles
                 }
             }
 
-            base.Damage((int)(amount * damageBonus), from, informMount);
+            var finalDamage = (int)(amount * damageBonus);
+            finalDamage = ClassCombatHooks.FinalDamage?.Invoke(this, finalDamage) ?? finalDamage;
+            base.Damage(finalDamage, from, informMount);
 
             // If the blood oath caster will die then damage is not reflected back to the attacker
             if (hasBloodOath && Alive && !Deleted && !IsDeadBondedPet)
@@ -2867,7 +2976,7 @@ namespace Server.Mobiles
                 case 21:
                     {
                         ToTItemsTurnedIn = reader.ReadEncodedInt();
-                        ToTTotalMonsterFame = reader.ReadInt();
+                        reader.ReadInt(); // Discard retired Tokuno fame counter.
                         goto case 20;
                     }
                 case 20:
@@ -3053,7 +3162,7 @@ namespace Server.Mobiles
                     }
                 case 2:
                     {
-                        Flags = (PlayerFlag)reader.ReadInt();
+                        Flags = (PlayerFlag)(reader.ReadInt() & ~(0x20 | 0x2000));
                         goto case 1;
                     }
                 case 1:
@@ -3173,7 +3282,7 @@ namespace Server.Mobiles
             }
 
             writer.WriteEncodedInt(ToTItemsTurnedIn);
-            writer.Write(ToTTotalMonsterFame); // This ain't going to be a small #.
+            writer.Write(0); // Legacy Tokuno fame counter.
 
             writer.WriteEncodedInt(AllianceMessageHue);
             writer.WriteEncodedInt(GuildMessageHue);
@@ -3238,6 +3347,9 @@ namespace Server.Mobiles
 
         public override bool CanSee(Mobile m)
         {
+            if (ClassMapHooks.StoryMobileVisible?.Invoke(this, m) == false)
+                return false;
+
             if (m is CharacterStatue statue)
             {
                 statue.OnRequestedAnimation(this);
@@ -3280,7 +3392,8 @@ namespace Server.Mobiles
         }
 
         public override bool CanSee(Item item) =>
-            DesignContext?.Foundation.IsHiddenToCustomizer(item) != true && base.CanSee(item);
+            ClassMapHooks.StoryItemVisible?.Invoke(this, item) != false
+            && DesignContext?.Foundation.IsHiddenToCustomizer(item) != true && base.CanSee(item);
 
         public override void OnAfterDelete()
         {
@@ -3339,7 +3452,7 @@ namespace Server.Mobiles
 
             // TODO: Add the Titles Menu for later Eras:
             // https://uo.com/wiki/ultima-online-wiki/player/skill-titles-order/
-            if (DisplayChampionTitle)
+            if (DisplayChampionTitle && CharacterTitleHooks.Display?.Invoke(this) == null)
             {
                 var titleLabel = ChampionTitleSystem.GetChampionTitleLabel(this);
                 if (titleLabel > 0)
@@ -3402,7 +3515,7 @@ namespace Server.Mobiles
                 }
             }
 
-            base.OnSingleClick(from);
+            if (!SingleClickCharacterTitle(from)) { base.OnSingleClick(from); }
         }
 
         protected override bool OnMove(Direction d)
@@ -3508,6 +3621,7 @@ namespace Server.Mobiles
 
         public void AutoStablePets()
         {
+            ClassCombatHooks.SuspendMinions?.Invoke(this);
             var allFollowers = _allFollowers;
 
             if (!Core.SE || !(allFollowers?.Count > 0))
@@ -3518,6 +3632,11 @@ namespace Server.Mobiles
             foreach (var follower in allFollowers)
             {
                 if (follower is not BaseCreature { Controlled: true } pet || pet.ControlMaster == null)
+                {
+                    continue;
+                }
+
+                if (ClassCombatHooks.PersistentMinion?.Invoke(pet) == true || ClassMountHooks.Managed?.Invoke(pet) == true)
                 {
                     continue;
                 }
@@ -3569,6 +3688,7 @@ namespace Server.Mobiles
 
         public void ClaimAutoStabledPets()
         {
+            ClassCombatHooks.ResumeMinions?.Invoke(this);
             if (!Core.SE || !(AutoStabled?.Count > 0))
             {
                 return;
@@ -3602,7 +3722,7 @@ namespace Server.Mobiles
                     pet.SetControlMaster(this);
 
                     pet.ControlTarget = this;
-                    pet.ControlOrder = OrderType.Follow;
+                    pet.ControlOrder = ClassMercenaryHooks.RestoredOrder?.Invoke(this, pet) ?? OrderType.Follow;
 
                     pet.MoveToWorld(Location, Map);
 
@@ -3795,6 +3915,8 @@ namespace Server.Mobiles
 
         public override void OnSkillChange(SkillName skill, double oldBase)
         {
+            if (skill == SkillName.AnimalTaming && !World.Loading)
+                ClassMountHooks.TamingChanged?.Invoke(this);
             if (Young && SkillsTotal >= 4500)
             {
                 // You have successfully obtained a respectable skill level, and have outgrown your status as a young player!
@@ -3805,6 +3927,8 @@ namespace Server.Mobiles
             {
                 MLQuestSystem.HandleSkillGain(this, skill);
             }
+
+            ClassCombatHooks.SkillChanged?.Invoke(this, skill, oldBase);
         }
 
         public override void OnAccessLevelChanged(AccessLevel oldLevel)
@@ -3821,6 +3945,7 @@ namespace Server.Mobiles
 
         public override void OnDelete()
         {
+            InsuranceContentHooks.Deleted?.Invoke(this);
             ReceivedHonorContext?.Cancel();
             SentHonorContext?.Cancel();
 
@@ -3882,14 +4007,15 @@ namespace Server.Mobiles
 
             var running = (dir & Direction.Running) != 0;
 
-            var onHorse = Mount != null;
-
-            if (onHorse || AnimalForm.GetContext(this)?.SpeedBoost == true)
+            var mounted = Mounted || Flying || AnimalForm.GetContext(this)?.SpeedBoost == true;
+            var delay = mounted ? running ? CalcMoves.RunMountDelay : CalcMoves.WalkMountDelay
+                : running ? CalcMoves.RunFootDelay : CalcMoves.WalkFootDelay;
+            if (running)
             {
-                return running ? CalcMoves.RunMountDelay : CalcMoves.WalkMountDelay;
+                delay = ClassCombatHooks.RunningDelay?.Invoke(this, delay) ?? delay;
             }
-
-            return running ? CalcMoves.RunFootDelay : CalcMoves.WalkFootDelay;
+            if (!running) { delay = ClassCombatHooks.WalkingDelay?.Invoke(this, delay) ?? delay; }
+            return (int)Math.Ceiling(ClassGearHooks.MovementDelay?.Invoke(this, delay) ?? delay);
         }
 
         private void DeltaEnemies(Type oldType, Type newType)
@@ -4008,15 +4134,7 @@ namespace Server.Mobiles
             return base.ApplyNameSuffix(suffix);
         }
 
-        public override TimeSpan GetLogoutDelay()
-        {
-            if (Young || BedrollLogout || TestCenter.Enabled)
-            {
-                return TimeSpan.Zero;
-            }
-
-            return base.GetLogoutDelay();
-        }
+        public override TimeSpan GetLogoutDelay() => TimeSpan.Zero;
 
         public bool CheckYoungProtection(Mobile from)
         {
@@ -4160,7 +4278,7 @@ namespace Server.Mobiles
                 return;
             }
 
-            if (DisplayChampionTitle)
+            if (DisplayChampionTitle && CharacterTitleHooks.Display?.Invoke(this) == null)
             {
                 // You have chosen to hide your monster kill title.
                 SendLocalizedMessage(1062419, "", 0x23);

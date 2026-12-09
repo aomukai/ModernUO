@@ -185,6 +185,9 @@ public partial class Teleporter : Item
 
     public virtual bool CanTeleport(Mobile m)
     {
+        if (ClassMountHooks.BlockTravel?.Invoke(m) == true)
+            return false;
+
         if (!Creatures && !m.Player)
         {
             return false;
@@ -254,6 +257,33 @@ public partial class Teleporter : Item
             Effects.PlaySound(m.Location, m.Map, _soundID);
         }
     }
+
+    protected bool CanDoubleClick(Mobile from)
+    {
+        if (Deleted || !Active || !Visible || from.Map != Map || !from.CanSee(this))
+        {
+            return false;
+        }
+
+        if (from.InRange(this, 2) && Math.Abs(from.Z - Z) < 16 && from.InLOS(this))
+        {
+            return true;
+        }
+
+        from.SendLocalizedMessage(500446); // That is too far away.
+        return false;
+    }
+
+    public override void OnDoubleClick(Mobile from)
+    {
+        if (CanDoubleClick(from))
+        {
+            // Use the passage's normal activation so quest and timed triggers keep their rules.
+            OnMoveOver(from);
+        }
+    }
+
+    public override void OnDoubleClickDead(Mobile from) => OnDoubleClick(from);
 
     public override bool OnMoveOver(Mobile m)
     {
@@ -827,12 +857,12 @@ public partial class ConditionTeleporter : Teleporter
     }
 
     [CommandProperty(AccessLevel.GameMaster)]
-    public bool DenyPackEthereals
+    public bool DenyPackedCreatures
     {
-        get => GetFlag(ConditionFlag.DenyPackEthereals);
+        get => GetFlag(ConditionFlag.DenyPackedCreatures);
         set
         {
-            SetFlag(ConditionFlag.DenyPackEthereals, value);
+            SetFlag(ConditionFlag.DenyPackedCreatures, value);
             InvalidateProperties();
         }
     }
@@ -882,10 +912,10 @@ public partial class ConditionTeleporter : Teleporter
                 return false;
             }
 
-            if (GetFlag(ConditionFlag.DenyPackEthereals) &&
-                pack.FindItemByType(new[] { typeof(EtherealMount), typeof(BaseImprisonedMobile) }) != null)
+            if (GetFlag(ConditionFlag.DenyPackedCreatures) &&
+                pack.FindItemByType<BaseImprisonedMobile>() != null)
             {
-                m.SendMessage("You must empty your backpack of ethereal mounts before proceeding.");
+                m.SendMessage("You must empty your backpack of imprisoned creatures before proceeding.");
                 return false;
             }
         }
@@ -953,9 +983,9 @@ public partial class ConditionTeleporter : Teleporter
             props.Append("<BR>Deny Pack Contents");
         }
 
-        if (GetFlag(ConditionFlag.DenyPackEthereals))
+        if (GetFlag(ConditionFlag.DenyPackedCreatures))
         {
-            props.Append("<BR>Deny Pack Ethereals");
+            props.Append("<BR>Deny Packed Creatures");
         }
 
         if (GetFlag(ConditionFlag.DenyHolding))
@@ -1020,7 +1050,7 @@ public partial class ConditionTeleporter : Teleporter
         DenyEquipment = 0x010,
         DenyTransformed = 0x020,
         StaffOnly = 0x040,
-        DenyPackEthereals = 0x080,
+        DenyPackedCreatures = 0x080,
         DeadOnly = 0x100
     }
 }
@@ -1046,13 +1076,10 @@ public partial class InteractionTeleporter : Teleporter
 
     public override void OnDoubleClick(Mobile m)
     {
-        base.OnDoubleClick(m);
-
-        if (Active && CanTeleport(m) && m.InRange(GetWorldLocation(), 2))
+        if (CanDoubleClick(m) && CanTeleport(m))
         {
             StartTeleport(m);
         }
     }
 
-    public override void OnDoubleClickDead(Mobile m) => OnDoubleClick(m);
 }

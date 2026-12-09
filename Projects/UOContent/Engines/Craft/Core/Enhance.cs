@@ -25,10 +25,13 @@ namespace Server.Engines.Craft
             CraftResource resource, Type resType, ref TextDefinition resMessage
         )
         {
+            if (!TradeSkillHooks.Check(from, craftSystem.MainSkill, tool, true)) { return EnhanceResult.None; }
             if (item == null)
             {
                 return EnhanceResult.BadItem;
             }
+
+            if (ClassGearHooks.CanEnhance?.Invoke(item) == false) { return EnhanceResult.BadItem; }
 
             if (!item.IsChildOf(from.Backpack))
             {

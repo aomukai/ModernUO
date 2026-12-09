@@ -272,6 +272,11 @@ public abstract partial class BaseAI
             return false;
         }
 
+        if (ClassCombatHooks.ControlThink?.Invoke(Mobile) == true)
+        {
+            return true;
+        }
+
         if (CheckFlee())
         {
             return true;
@@ -514,7 +519,7 @@ public abstract partial class BaseAI
         && (focusMob is not BaseCreature bc || !bc.IsDeadPet)
         && focusMob.AccessLevel == AccessLevel.Player
         && Mobile.CanSee(focusMob)
-        && Mobile.InRange(focusMob, Mobile.RangePerception);
+        && Mobile.InRange(focusMob, Mobile.CombatPerception);
 
     public virtual bool DoActionGuard()
     {
@@ -814,7 +819,7 @@ public abstract partial class BaseAI
             return false;
         }
 
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             return Utility.RandomDouble() < BackoffChance;
         }
@@ -905,7 +910,8 @@ public abstract partial class BaseAI
 
         // Reaction time is the approach path (BaseCreature.ScheduleAcquireOnApproach),
         // not this poll — every scan honors the full delay.
-        Mobile.NextReacquireTime = Core.TickCount + reacquireDelay;
+        var deadline = Core.TickCount + reacquireDelay;
+        Mobile.NextReacquireTime = ClassFoodHooks.AcquireDeadline?.Invoke(Mobile, deadline) ?? deadline;
 
         return acquired;
     }
@@ -947,7 +953,7 @@ public abstract partial class BaseAI
             Mobile.ControlTarget?.Hidden != true &&
             Mobile.ControlTarget?.Alive == true &&
             Mobile.ControlTarget?.IsDeadBondedPet != true &&
-            Mobile.InRange(Mobile.ControlTarget, Mobile.RangePerception * 2))
+            Mobile.InRange(Mobile.ControlTarget, Mobile.ChaseLeashRange))
         {
             Mobile.FocusMob = Mobile.ControlTarget;
             return true;
@@ -1000,7 +1006,7 @@ public abstract partial class BaseAI
 
         foreach (var m in map.GetMobilesInRange(Mobile.Location, iRange))
         {
-            if (IsInvalidTarget(m, bPlayerOnly))
+            if (IsInvalidTarget(m, bPlayerOnly) || (!bFacFriend && !Mobile.InRange(m, Mobile.AcquisitionRangeFor(m, iRange))))
             {
                 continue;
             }
@@ -1021,6 +1027,11 @@ public abstract partial class BaseAI
                     summonMaster = m;
                 }
 
+                continue;
+            }
+
+            if (Mobile.InLOS(m) && ClassFoodHooks.CanAcquire?.Invoke(Mobile, m) == false)
+            {
                 continue;
             }
 
@@ -1084,8 +1095,7 @@ public abstract partial class BaseAI
         var valid = IsHostile(m) || Mobile.GetFactionAllegiance(m) == BaseCreature.Allegiance.Enemy
                                  || Mobile.GetEthicAllegiance(m) == BaseCreature.Allegiance.Enemy;
 
-        // Valid if FightMode is Evil and the target's karma is negative
-        return !valid && (acqType != FightMode.Evil || (bc?.GetMaster()?.Karma ?? m.Karma) >= 0);
+        return !valid;
     }
 
     private bool IsHostile(Mobile from) =>

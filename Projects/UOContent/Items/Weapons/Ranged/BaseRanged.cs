@@ -39,6 +39,11 @@ namespace Server.Items
 
         public override TimeSpan OnSwing(Mobile attacker, Mobile defender, double damageBonus = 1.0)
         {
+            if (ClassCombatHooks.CompanionRangedSwing?.Invoke(attacker, defender, this) is { } companionCycle)
+            {
+                return companionCycle;
+            }
+
             // WeaponAbility a = WeaponAbility.GetCurrentAbility( attacker );
 
             // Make sure we've been standing still for .25/.5/1 second depending on Era
@@ -104,12 +109,6 @@ namespace Server.Items
 
         public override void OnHit(Mobile attacker, Mobile defender, double damageBonus = 1)
         {
-            if (attacker.Player && !defender.Player && (defender.Body.IsAnimal || defender.Body.IsMonster) &&
-                Utility.RandomDouble() < 0.4 && Ammo is { } ammo && !defender.AddToBackpack(ammo))
-            {
-                ammo.Delete();
-            }
-
             if (Core.ML && _velocity > 0)
             {
                 var bonus = (int)attacker.GetDistanceToSqrt(defender);
@@ -133,60 +132,8 @@ namespace Server.Items
             base.OnHit(attacker, defender, damageBonus);
         }
 
-        public override void OnMiss(Mobile attacker, Mobile defender)
-        {
-            if (attacker.Player && Utility.RandomDouble() < 0.4)
-            {
-                if (Core.SE)
-                {
-                    if (attacker is PlayerMobile pm)
-                    {
-                        // Bank the spent ammo; it is gathered back up once the archer disengages.
-                        AmmoRecovery.Bank(pm, AmmoType);
-                    }
-                }
-                else
-                {
-                    Ammo?.MoveToWorld(
-                        new Point3D(
-                            defender.X + Utility.RandomMinMax(-1, 1),
-                            defender.Y + Utility.RandomMinMax(-1, 1),
-                            defender.Z
-                        ),
-                        defender.Map
-                    );
-                }
-            }
-
-            base.OnMiss(attacker, defender);
-        }
-
         public virtual bool OnFired(Mobile attacker, Mobile defender)
         {
-            if (attacker.Player)
-            {
-                var quiver = attacker.FindItemOnLayer<BaseQuiver>(Layer.Cloak);
-                var pack = attacker.Backpack;
-
-                if (quiver == null || Utility.Random(100) >= quiver.LowerAmmoCost)
-                {
-                    // consume ammo
-                    if (quiver?.ConsumeTotal(AmmoType) == true)
-                    {
-                        quiver.InvalidateWeight();
-                    }
-                    else if (pack?.ConsumeTotal(AmmoType) != true)
-                    {
-                        return false;
-                    }
-                }
-                else if (quiver.FindItemByType(AmmoType) == null && pack?.FindItemByType(AmmoType) == null)
-                {
-                    // lower ammo cost should not work when we have no ammo at all
-                    return false;
-                }
-            }
-
             attacker.MovingParticles(defender, EffectID, 18, 1, false, false, 0, 0, 0, 0, 0, EffectLayer.RightHand, 0);
 
             return true;

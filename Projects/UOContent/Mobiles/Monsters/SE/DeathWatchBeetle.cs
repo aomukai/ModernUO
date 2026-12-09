@@ -96,13 +96,12 @@ namespace Server.Mobiles
 
         public override void AlterMeleeDamageTo(Mobile to, ref int damage)
         {
-            if (Utility.RandomBool() && Mana > 14 && to != null)
+            if (Utility.RandomBool() && to != null)
             {
                 damage += damage / 2;
                 to.SendLocalizedMessage(1060091); // You take extra damage from the crushing attack!
                 to.PlaySound(0x1E1);
                 to.FixedParticles(0x377A, 1, 32, 0x26da, 0, 0, 0);
-                Mana -= 15;
             }
         }
 

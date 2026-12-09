@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
+using Server.Engines.Spawners;
 using Server.Gumps;
 using Server.Items;
 using Server.Text;
@@ -400,6 +401,11 @@ public static class Add
                         if (built is Item item)
                         {
                             item.MoveToWorld(new Point3D(x, y, z), map);
+                            if (item is Spawner spawner && (realProps == null
+                                || !Array.Exists(realProps, prop => prop?.Name == nameof(Spawner.SpawnBounds))))
+                            {
+                                spawner.AnchorToPlacedFloor();
+                            }
                         }
                         else if (built is Mobile m)
                         {

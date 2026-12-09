@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "Server.Items.TreeStumpDeed",
+  "properties": [
+    {
+      "name": "Logs",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

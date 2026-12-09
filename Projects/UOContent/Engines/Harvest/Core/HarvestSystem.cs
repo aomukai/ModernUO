@@ -195,6 +195,7 @@ namespace Server.Engines.Harvest
                         }
 
                         bank.Consume(item.Amount, from);
+                        Server.Mobiles.ClassFoodHooks.Harvested?.Invoke(from, def, item);
 
                         if (Give(from, item, def.PlaceAtFeetIfFull))
                         {
@@ -205,6 +206,8 @@ namespace Server.Engines.Harvest
                             SendPackFullTo(from, item, def, resource);
                             item.Delete();
                         }
+
+                        ClassHarvestHooks.Successful?.Invoke(from, def, skillBase, type);
 
                         var bonus = def.GetBonusResource();
 
@@ -353,7 +356,7 @@ namespace Server.Engines.Harvest
 
         public virtual bool OnHarvesting(
             Mobile from, Item tool, HarvestDefinition def, object toHarvest, object locked,
-            bool last
+            bool last, TimeSpan? soundDelay = null
         )
         {
             if (!CheckHarvest(from, tool))
@@ -396,7 +399,7 @@ namespace Server.Engines.Harvest
 
             DoHarvestingEffect(from, tool, def, map, loc);
 
-            new HarvestSoundTimer(from, tool, this, def, toHarvest, locked, last).Start();
+            new HarvestSoundTimer(from, tool, this, def, toHarvest, locked, last, soundDelay).Start();
 
             return !last;
         }

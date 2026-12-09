@@ -89,10 +89,12 @@ namespace Server.Items
         private bool ShouldSerializeIdentified() => _identified;
 
         [EncodedInt]
-        [SerializableField(8)]
+        [SerializableField(8, fieldChanged: nameof(MaximumDurabilityChanged))]
         [SaveFlag(nameof(ShouldSerializeMaxHitPoints))]
         [SerializedCommandProperty(AccessLevel.GameMaster)]
         private int _maxHitPoints;
+
+        private void MaximumDurabilityChanged(int oldValue, int newValue) => ClassGearHooks.DurabilityChanged?.Invoke(this);
 
         private bool ShouldSerializeMaxHitPoints() => _maxHitPoints != 0;
 
@@ -271,7 +273,7 @@ namespace Server.Items
         [CommandProperty(AccessLevel.GameMaster)]
         public int BaseArmorRating
         {
-            get => _armorBase == -1 ? ArmorBase : _armorBase;
+            get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.Defense) ?? (_armorBase == -1 ? ArmorBase : _armorBase);
             set
             {
                 _armorBase = value;
@@ -290,6 +292,10 @@ namespace Server.Items
         {
             get
             {
+                if (ClassGearHooks.Stat?.Invoke(this, ClassGearStat.Defense) is { } converted)
+                {
+                    return converted;
+                }
                 var ar = BaseArmorRating;
 
                 if (_protectionLevel != ArmorProtectionLevel.Regular)
@@ -632,6 +638,11 @@ namespace Server.Items
 
         public bool Scissor(Mobile from, Scissors scissors)
         {
+            if (!ClassEconomyHooks.AllowLegacySalvage(from, this))
+            {
+                return false;
+            }
+
             if (!IsChildOf(from.Backpack))
             {
                 from.SendLocalizedMessage(502437); // Items you wish to cut must be in your backpack.
@@ -680,7 +691,8 @@ namespace Server.Items
             {
                 if (value != _hitPoints && MaxHitPoints > 0)
                 {
-                    _hitPoints = value;
+                    _hitPoints = ClassGearHooks.KeepBroken?.Invoke(this) == true ? Math.Max(0, value) : value;
+                    ClassGearHooks.DurabilityChanged?.Invoke(this);
 
                     if (_hitPoints < 0)
                     {
@@ -726,13 +738,18 @@ namespace Server.Items
 
         public virtual int OnHit(BaseWeapon weapon, int damageTaken)
         {
+            if (ClassGearHooks.KeepBroken?.Invoke(this) == true && _hitPoints <= 0)
+            {
+                return damageTaken;
+            }
+
             var halfar = ArmorRating / 2.0;
             var absorbed = (int)(halfar + halfar * Utility.RandomDouble());
 
             damageTaken = Math.Max(0, damageTaken - absorbed);
 
             // 25% chance to lower durability
-            if (Utility.Random(4) == 0)
+            if (ClassGearHooks.WearAllowed?.Invoke(this) != false && Utility.Random(4) == 0)
             {
                 if (Core.AOS && ArmorAttributes.SelfRepair > Utility.Random(10))
                 {
@@ -755,7 +772,7 @@ namespace Server.Items
                             HitPoints = 0;
                         }
 
-                        if (wear > 0)
+                        if (wear > 0 && ClassGearHooks.KeepBroken?.Invoke(this) != true)
                         {
                             if (_maxHitPoints > wear)
                             {
@@ -799,6 +816,12 @@ namespace Server.Items
 
         public int ComputeStatReq(StatType type)
         {
+            var stat = type == StatType.Str ? ClassGearStat.StrengthRequirement
+                : type == StatType.Dex ? ClassGearStat.DexterityRequirement : ClassGearStat.IntelligenceRequirement;
+            if (ClassGearHooks.Stat?.Invoke(this, stat) is { } converted)
+            {
+                return converted;
+            }
             var v = type switch
             {
                 StatType.Str => StrRequirement,
@@ -811,6 +834,12 @@ namespace Server.Items
 
         public int ComputeStatBonus(StatType type)
         {
+            var stat = type == StatType.Str ? ClassGearStat.StrengthBonus
+                : type == StatType.Dex ? ClassGearStat.DexterityBonus : ClassGearStat.IntelligenceBonus;
+            if (ClassGearHooks.Stat?.Invoke(this, stat) is { } converted)
+            {
+                return converted;
+            }
             return type switch
             {
                 StatType.Str => StrBonus + Attributes.BonusStr,
@@ -873,6 +902,7 @@ namespace Server.Items
 
         public int GetDurabilityBonus()
         {
+            if (ClassGearHooks.NativeDurabilityBonus?.Invoke(this) is { } replacement) { return replacement; }
             if (!Core.UOR)
             {
                 return (int)_durability * 5 + ((int)_quality - 1) * 10;
@@ -910,11 +940,11 @@ namespace Server.Items
 
                 if (item is BaseArmor armor)
                 {
-                    if (!armor.CheckRace(m))
+                    if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.CheckRace(m))
                     {
                         m.AddToBackpack(armor);
                     }
-                    else if (!armor.AllowMaleWearer && !m.Female && m.AccessLevel < AccessLevel.GameMaster)
+                    else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.AllowMaleWearer && !m.Female && m.AccessLevel < AccessLevel.GameMaster)
                     {
                         if (armor.AllowFemaleWearer)
                         {
@@ -927,7 +957,7 @@ namespace Server.Items
 
                         m.AddToBackpack(armor);
                     }
-                    else if (!armor.AllowFemaleWearer && m.Female && m.AccessLevel < AccessLevel.GameMaster)
+                    else if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(armor) != true && !armor.AllowFemaleWearer && m.Female && m.AccessLevel < AccessLevel.GameMaster)
                     {
                         if (armor.AllowMaleWearer)
                         {
@@ -1054,6 +1084,11 @@ namespace Server.Items
 
         public override bool CanEquip(Mobile from)
         {
+            if (ClassGearHooks.CanEquip?.Invoke(this, from) == false)
+            {
+                return false;
+            }
+
             if (!from.Player || from.AccessLevel >= AccessLevel.GameMaster)
             {
                 return base.CanEquip(from);
@@ -1064,12 +1099,12 @@ namespace Server.Items
                 return false;
             }
 
-            if (!CheckRace(from))
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !CheckRace(from))
             {
                 return false;
             }
 
-            if (!AllowMaleWearer && !from.Female)
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !AllowMaleWearer && !from.Female)
             {
                 if (AllowFemaleWearer)
                 {
@@ -1083,7 +1118,7 @@ namespace Server.Items
                 return false;
             }
 
-            if (!AllowFemaleWearer && from.Female)
+            if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !AllowFemaleWearer && from.Female)
             {
                 if (AllowMaleWearer)
                 {
@@ -1264,7 +1299,13 @@ namespace Server.Items
 
         public override void GetProperties(IPropertyList list)
         {
+            if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+            {
+                return;
+            }
+
             base.GetProperties(list);
+
 
             if (_crafter != null)
             {
@@ -1325,6 +1366,11 @@ namespace Server.Items
 
         public override void OnSingleClick(Mobile from)
         {
+            if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+            {
+                LabelTo(from, "Unidentified equipment");
+                return;
+            }
             if (!Core.UOTD)
             {
                 OnSingleClickPreUOTD(from);

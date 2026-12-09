@@ -219,7 +219,8 @@ public class ResurrectGump : DynamicGump
 
         from.Resurrect();
 
-        if (_healer != null && from != _healer)
+        var classResurrection = from is PlayerMobile classPlayer && ClassCombatHooks.Enabled?.Invoke(classPlayer) == true;
+        if (!classResurrection && _healer != null && from != _healer)
         {
             var level = VirtueSystem.GetLevel(_healer, VirtueName.Compassion);
 
@@ -265,7 +266,7 @@ public class ResurrectGump : DynamicGump
             Titles.AwardFame(from, -amount, true);
         }
 
-        if (from.Alive && _hitsScalar > 0)
+        if (!classResurrection && from.Alive && _hitsScalar > 0)
         {
             from.Hits = (int)(from.HitsMax * _hitsScalar);
         }

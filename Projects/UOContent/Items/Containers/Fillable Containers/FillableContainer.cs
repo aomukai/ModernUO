@@ -127,7 +127,7 @@ public abstract partial class FillableContainer : LockableContainer
 
     public void CheckRespawn()
     {
-        if (_respawnTimer?.Running == true)
+        if (IsWorldLootChest || _respawnTimer?.Running == true)
         {
             return;
         }
@@ -141,7 +141,7 @@ public abstract partial class FillableContainer : LockableContainer
         _respawnTimer?.Stop();
         _respawnTimer = null;
 
-        if (_contentType == FillableContentType.None || Deleted)
+        if (_contentType == FillableContentType.None || Deleted || IsWorldLootChest)
         {
             return;
         }

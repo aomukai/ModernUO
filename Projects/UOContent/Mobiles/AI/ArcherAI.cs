@@ -15,7 +15,7 @@ public class ArcherAI : BaseAI
     {
         DebugSay("I have no combatant");
 
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 
@@ -82,7 +82,7 @@ public class ArcherAI : BaseAI
 
     public override bool DoActionGuard()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 

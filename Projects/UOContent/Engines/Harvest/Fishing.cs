@@ -231,7 +231,8 @@ namespace Server.Engines.Harvest
                     level = 1;
                 }
 
-                return new TreasureMap(level, from.Map == Map.Felucca ? Map.Felucca : Map.Trammel);
+                return ClassMapHooks.TreasureFished?.Invoke(from, level, from.Map == Map.Felucca ? Map.Felucca : Map.Trammel)
+                    ?? new TreasureMap(level, from.Map == Map.Felucca ? Map.Felucca : Map.Trammel);
             }
 
             if (type == typeof(MessageInABottle))
@@ -332,7 +333,7 @@ namespace Server.Engines.Harvest
 
         public override bool Give(Mobile m, Item item, bool placeAtFeet)
         {
-            if (item is TreasureMap or MessageInABottle or SpecialFishingNet)
+            if (item is TreasureMap or MessageInABottle or SpecialFishingNet || ClassMapHooks.TreasureItem?.Invoke(item) == true)
             {
                 BaseCreature serp;
 
@@ -411,7 +412,7 @@ namespace Server.Engines.Harvest
                     number = 1008124;
                     name = item.ItemData.Name;
                 }
-                else if (item is TreasureMap)
+                else if (item is TreasureMap || ClassMapHooks.TreasureItem?.Invoke(item) == true)
                 {
                     number = 1008125;
                     name = "a sodden piece of parchment";

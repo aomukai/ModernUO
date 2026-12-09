@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Network;
 
@@ -33,18 +32,13 @@ public partial class WallBannerComponent : AddonComponent, IDyable
     }
 }
 
-[SerializationGenerator(0)]
-public partial class WallBanner : BaseAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class WallBanner : BaseAddon
 {
     [InvalidateProperties]
     [SerializableField(0)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private bool _east;
-
-    [InvalidateProperties]
-    [SerializableField(1)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     [Constructible]
     public WallBanner(int bannerID)
@@ -258,20 +252,17 @@ public partial class WallBanner : BaseAddon, IRewardItem
     }
 
     public override BaseAddonDeed Deed =>
-        new WallBannerDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new WallBannerDeed();
+
+    private void MigrateFrom(V0Content content)
+    {
+        _east = content.East;
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class WallBannerDeed : BaseAddonDeed, IRewardItem
+[SerializationGenerator(1)]
+public partial class WallBannerDeed : BaseAddonDeed
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     private int _bannerId;
 
     [Constructible]
@@ -280,28 +271,10 @@ public partial class WallBannerDeed : BaseAddonDeed, IRewardItem
     public override int LabelNumber => 1080549; // Wall Banner Deed
 
     public override BaseAddon Addon =>
-        new WallBanner(_bannerId)
-        {
-            IsRewardItem = _isRewardItem
-        };
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076225); // 9th Year Veteran Reward
-        }
-    }
+        new WallBanner(_bannerId);
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             WallBannerGump.DisplayTo(from, this);
@@ -481,5 +454,10 @@ public partial class WallBannerDeed : BaseAddonDeed, IRewardItem
 
             _wallBanner.Use(sender.Mobile, info.ButtonID);
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

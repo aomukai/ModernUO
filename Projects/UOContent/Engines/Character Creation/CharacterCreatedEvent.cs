@@ -24,7 +24,7 @@ public class CharacterCreatedEventArgs(
 
     public byte[] Stats { get; } = stats;
 
-    public CityInfo City { get; } = city;
+    public CityInfo City { get; set; } = city;
 
     public (SkillName, byte)[] Skills { get; } = skills;
 
@@ -41,6 +41,14 @@ public class CharacterCreatedEventArgs(
     public int BeardHue { get; } = beardHue;
 
     public int Profession { get; set; } = profession;
+
+    public int RequestedProfession { get; } = profession;
+
+    public ushort AppearanceTemplateId { get; init; }
+
+    public bool Rejected { get; set; }
+
+    public AccessLevel? AccessLevelOverride { get; set; }
 
     public Race Race { get; } = race;
 }

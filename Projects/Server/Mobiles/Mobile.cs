@@ -282,7 +282,6 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
     private int _facialHairHue;
     private Serial _facialHairSerial;
 
-    private int m_Fame, m_Karma;
     private bool m_Female, m_Warmode, m_Hidden, m_Blessed, m_Flying;
     private int m_Followers, m_FollowersMax;
     private bool m_Frozen;
@@ -411,6 +410,8 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
     }
 
     public virtual double RacialSkillBonus => 0;
+
+    public virtual int GetRacialSkillCapBonus(SkillName skill) => 0;
 
     public int[] Resistances { get; private set; }
 
@@ -581,6 +582,9 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
     public long LastMoveTime { get; set; }
 
+    // Distinguishes a timed paralysis from a later application after damage or a cure.
+    public uint ParalysisSequence { get; private set; }
+
     [CommandProperty(AccessLevel.GameMaster)]
     public virtual bool Paralyzed
     {
@@ -590,6 +594,10 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             if (m_Paralyzed != value)
             {
                 m_Paralyzed = value;
+                if (value)
+                {
+                    ++ParalysisSequence;
+                }
                 Delta(MobileDelta.Flags);
 
                 SendLocalizedMessage(m_Paralyzed ? 502381 : 502382);
@@ -1072,43 +1080,9 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         }
     }
 
-    [CommandProperty(AccessLevel.GameMaster)]
-    public int Fame
-    {
-        get => m_Fame;
-        set
-        {
-            var oldValue = m_Fame;
-
-            if (oldValue != value)
-            {
-                m_Fame = value;
-
-                if (ShowFameTitle && (m_Player || m_Body.IsHuman) && oldValue >= 10000 != value >= 10000)
-                {
-                    InvalidateProperties();
-                }
-
-                OnFameChange(oldValue);
-            }
-        }
-    }
-
-    [CommandProperty(AccessLevel.GameMaster)]
-    public int Karma
-    {
-        get => m_Karma;
-        set
-        {
-            var old = m_Karma;
-
-            if (old != value)
-            {
-                m_Karma = value;
-                OnKarmaChange(old);
-            }
-        }
-    }
+    // Stock creature definitions still assign these properties. Sanctuary has no reputation scores.
+    public int Fame { get => 0; set { } }
+    public int Karma { get => 0; set { } }
 
     [CommandProperty(AccessLevel.GameMaster)]
     public bool Blessed
@@ -1308,9 +1282,6 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             {
                 OnDisconnected();
                 EventSink.InvokeDisconnected(this);
-
-                // Disconnected, start the logout timer
-                Timer.StartTimer(GetLogoutDelay(), Logout, out _logoutTimerToken);
             }
             else
             {
@@ -1350,6 +1321,19 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
             DropHolding();
             OnNetStateChanged();
+
+            if (m_NetState == null)
+            {
+                var delay = GetLogoutDelay();
+                if (delay <= TimeSpan.Zero)
+                {
+                    Logout();
+                }
+                else
+                {
+                    Timer.StartTimer(delay, Logout, out _logoutTimerToken);
+                }
+            }
         }
     }
 
@@ -1804,9 +1788,13 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
     public static RegenRateHandler StamRegenRateHandler { get; set; }
 
+    public static Func<Mobile, bool> StaminaRegenOverride { get; set; }
+
     public static TimeSpan DefaultStamRate { get; set; }
 
     public static RegenRateHandler ManaRegenRateHandler { get; set; }
+
+    public static event Action<Mobile> ManaRegenerated;
 
     public static TimeSpan DefaultManaRate { get; set; }
 
@@ -2441,8 +2429,8 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         writer.Write(m_Map);
 
         writer.Write(m_Blessed);
-        writer.Write(m_Fame);
-        writer.Write(m_Karma);
+        writer.Write(0); // Legacy fame slot.
+        writer.Write(0); // Legacy karma slot.
         writer.Write((byte)m_AccessLevel);
         Skills.Serialize(writer);
 
@@ -2971,6 +2959,10 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
                     state.Send(deadBuffer);
                 }
             }
+            else if ((delta & MobileDelta.Noto) != 0)
+            {
+                Notoriety.SendNameStyle?.Invoke(state, beholder, this);
+            }
 
             if (sendMoving || !state.StygianAbyss && (sendHealthbarPoison || sendHealthbarYellow))
             {
@@ -3308,21 +3300,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
         if (opl.Header > 0)
         {
-            int hue;
-
-            if (NameHue != -1)
-            {
-                hue = NameHue;
-            }
-            else if (m_AccessLevel > AccessLevel.Player)
-            {
-                hue = 11;
-            }
-            else
-            {
-                hue = Notoriety.GetHue(Notoriety.Compute(from, this));
-            }
-
+            int hue = Notoriety.GetNameHue(from, this);
             from.NetState.SendMessageLocalized(Serial, Body, MessageType.Label, hue, 3, opl.Header, Name, opl.HeaderArgs);
         }
     }
@@ -3331,17 +3309,6 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
     public virtual void AddNameProperties(IPropertyList list)
     {
-        string prefix;
-
-        if (ShowFameTitle && (m_Player || m_Body.IsHuman) && m_Fame >= 10000)
-        {
-            prefix = m_Female ? "Lady " : "Lord ";
-        }
-        else
-        {
-            prefix = " ";
-        }
-
         var guild = m_Guild;
         var hasTitle = PropertyTitle && !string.IsNullOrEmpty(Title);
         var hasGuild = guild != null && (m_Player || m_DisplayGuildTitle);
@@ -3354,7 +3321,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             _                   => " "
         };
 
-        list.Add(1050045, $"{prefix}\t{Name ?? " "}\t{ApplyNameSuffix(suffix)}"); // ~1_PREFIX~~2_NAME~~3_SUFFIX~
+        list.Add(1050045, $" \t{Name ?? " "}\t{ApplyNameSuffix(suffix)}"); // ~1_PREFIX~~2_NAME~~3_SUFFIX~
 
         if (guild != null && (m_DisplayGuildTitle || m_Player && guild.Type != GuildType.Regular))
         {
@@ -4997,7 +4964,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             }
 
             // TODO: Is this correct?
-            if (!item.Deleted)
+            if (!item.Deleted && ItemStateHooks.Use?.Invoke(this, item) != true)
             {
                 item.OnDoubleClick(this);
             }
@@ -5238,7 +5205,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         T item;
         try
         {
-            item = oldItem.GetType().CreateInstance<T>();
+            item = ItemOrigins.Create(oldItem.Origin, () => oldItem.GetType().CreateInstance<T>());
         }
         catch (Exception e)
         {
@@ -5276,6 +5243,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             item.Map = oldItem.Map;
         }
 
+        ItemStateHooks.Copied?.Invoke(oldItem, item);
         oldItem.OnAfterDuped(item);
 
         if (oldItem.Parent is Mobile parentMobile)
@@ -5535,6 +5503,8 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         }
     }
 
+    protected virtual bool AllowNpcSpeechCommands => true;
+
     public virtual void DoSpeech(string text, int[] keywords, MessageType type, int hue)
     {
         if (Deleted || CommandSystem.Handle(this, text, type))
@@ -5606,6 +5576,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
         var hears = m_Hears;
         var onSpeech = m_OnSpeech;
+        bool allowNpcCommands = AllowNpcSpeechCommands;
 
         if (m_Map != null)
         {
@@ -5621,7 +5592,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
                     hears.Add(heard);
                 }
 
-                if (heard.HandlesOnSpeech(this))
+                if ((allowNpcCommands || heard.Player) && heard.HandlesOnSpeech(this))
                 {
                     onSpeech.Add(heard);
                 }
@@ -5951,6 +5922,9 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
     public virtual void OnDamage(int amount, Mobile from, bool willKill)
     {
     }
+
+    // Zero-footprint source actors remain visible entities without occupying a cell.
+    public virtual bool BlocksFit => true;
 
     public virtual bool CanBeDamaged() => !m_Blessed;
 
@@ -6467,8 +6441,8 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
                     m_Mana = reader.ReadInt();
                     m_Map = reader.ReadMap();
                     m_Blessed = reader.ReadBool();
-                    m_Fame = reader.ReadInt();
-                    m_Karma = reader.ReadInt();
+                    reader.ReadInt(); // Discard legacy fame.
+                    reader.ReadInt(); // Discard legacy karma.
                     m_AccessLevel = (AccessLevel)reader.ReadByte();
 
                     Skills = new Skills(this, reader);
@@ -7176,6 +7150,13 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
     public virtual void OnNetStateChanged()
     {
+    }
+
+    public static event Action<Mobile, NetState> SendingDefaultAppearance;
+
+    public virtual void SendAppearanceTo(NetState state)
+    {
+        SendingDefaultAppearance?.Invoke(this, state);
     }
 
     public virtual bool CanSee(object o)
@@ -8041,50 +8022,12 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
             }
         }
 
-        int hue;
-
-        if (NameHue != -1)
-        {
-            hue = NameHue;
-        }
-        else if (AccessLevel > AccessLevel.Player)
-        {
-            hue = 11;
-        }
-        else
-        {
-            hue = Notoriety.GetHue(Notoriety.Compute(from, this));
-        }
+        int hue = Notoriety.GetNameHue(from, this);
 
         var name = Name ?? "";
 
-        var prefix = "";
-
-        if (ShowFameTitle && (m_Player || m_Body.IsHuman) && m_Fame >= 10000)
-        {
-            prefix = m_Female ? "Lady" : "Lord";
-        }
-
         var suffix = ApplyNameSuffix(ClickTitle && !string.IsNullOrEmpty(Title) ? Title : "");
-
-        string val;
-
-        if (prefix.Length > 0 && suffix.Length > 0)
-        {
-            val = $"{prefix} {name} {suffix}";
-        }
-        else if (prefix.Length > 0)
-        {
-            val = $"{prefix} {name}";
-        }
-        else if (suffix.Length > 0)
-        {
-            val = $"{name} {suffix}";
-        }
-        else
-        {
-            val = name;
-        }
+        var val = suffix.Length > 0 ? $"{name} {suffix}" : name;
 
         PrivateOverheadMessage(MessageType.Label, hue, AsciiClickMessage, val, from.NetState);
     }
@@ -9013,7 +8956,12 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         {
             if (m_Owner.CanRegenMana)
             {
+                int before = m_Owner.Mana;
                 m_Owner.Mana++;
+                if (m_Owner.Mana > before)
+                {
+                    ManaRegenerated?.Invoke(m_Owner);
+                }
             }
 
             Delay = Interval = GetManaRegenRate(m_Owner);
@@ -9045,7 +8993,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
         protected override void OnTick()
         {
-            if (m_Owner.CanRegenStam)
+            if (m_Owner.CanRegenStam && StaminaRegenOverride?.Invoke(m_Owner) != true)
             {
                 m_Owner.Stam++;
             }

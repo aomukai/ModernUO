@@ -492,7 +492,7 @@ public partial class Spellbook : Item, ICraftable, ISlayer, IAosItem
         Ethic.CheckTrade(from, to, newOwner, this) && base.AllowSecureTrade(from, to, newOwner, accepted);
 
     public override bool CanEquip(Mobile from) =>
-        Ethic.CheckEquip(from, this) && from.CanBeginAction<BaseWeapon>() && base.CanEquip(from);
+        ClassGearHooks.CanEquip?.Invoke(this, from) != false && Ethic.CheckEquip(from, this) && from.CanBeginAction<BaseWeapon>() && base.CanEquip(from);
 
     public override bool AllowEquippedCast(Mobile from) => true;
 
@@ -631,7 +631,13 @@ public partial class Spellbook : Item, ICraftable, ISlayer, IAosItem
 
     public override void GetProperties(IPropertyList list)
     {
+        if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+        {
+            return;
+        }
+
         base.GetProperties(list);
+
 
         if (_quality == BookQuality.Exceptional)
         {
@@ -675,6 +681,11 @@ public partial class Spellbook : Item, ICraftable, ISlayer, IAosItem
 
     public override void OnSingleClick(Mobile from)
     {
+        if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+        {
+            LabelTo(from, "Unidentified equipment");
+            return;
+        }
         base.OnSingleClick(from);
 
         if (_crafter != null)

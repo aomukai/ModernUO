@@ -6,7 +6,7 @@ using Server.Regions;
 namespace Server.Items;
 
 [Flippable(0x1f14, 0x1f15, 0x1f16, 0x1f17)]
-[SerializationGenerator(2, false)]
+[SerializationGenerator(3, false)]
 public partial class RecallRune : Item
 {
     [InvalidateProperties]
@@ -62,6 +62,22 @@ public partial class RecallRune : Item
     [SerializedCommandProperty(AccessLevel.Counselor, AccessLevel.GameMaster)]
     [InvalidateProperties]
     private Map _targetMap;
+
+    [SerializableField(5)]
+    [SerializedCommandProperty(AccessLevel.GameMaster)]
+    [SaveFlag(nameof(HasMountedTravel))]
+    private RuneMountTravel _mountedTravel;
+
+    private bool HasMountedTravel() => _mountedTravel != RuneMountTravel.Unspecified;
+
+    private void MigrateFrom(V2Content content)
+    {
+        _house = content.House;
+        _description = content.Description;
+        _marked = content.Marked;
+        _target = content.Target;
+        _targetMap = content.TargetMap;
+    }
 
     private void OnTargetMapChanged(Map oldValue, Map newValue)
     {
@@ -121,6 +137,7 @@ public partial class RecallRune : Item
     public void Mark(Mobile m)
     {
         _marked = true;
+        MountedTravel = RuneMountTravel.Unspecified;
 
         var setDesc = false;
         if (Core.AOS)

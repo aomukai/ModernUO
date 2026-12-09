@@ -202,7 +202,8 @@ public abstract partial class BaseAI
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool CanMoveTo(Point3D location) =>
-        Mobile.Map?.CanFit(location.X, location.Y, location.Z, 16, false, false) == true;
+        Mobile.Map?.CanFit(location.X, location.Y, location.Z, 16, false,
+            ClassCombatHooks.Friendly?.Invoke(Mobile, Mobile) == true) == true;
 
     private static Direction GetAdjustedDirection(Direction original)
     {

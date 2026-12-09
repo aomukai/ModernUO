@@ -91,11 +91,6 @@ public partial class StatCapScroll : SpecialScroll
 
         var newValue = (int)Value;
 
-        if (from is PlayerMobile { HasStatReward: true })
-        {
-            newValue += 5;
-        }
-
         if (from.StatCap >= newValue)
         {
             from.SendLocalizedMessage(1049510); // Your stats are too high for this power scroll.
@@ -114,14 +109,7 @@ public partial class StatCapScroll : SpecialScroll
 
         from.SendLocalizedMessage(1049512); // You feel a surge of magic as the scroll enhances your powers!
 
-        if (from is PlayerMobile { HasStatReward: true } mobile)
-        {
-            mobile.StatCap = (int)Value + 5;
-        }
-        else
-        {
-            from.StatCap = (int)Value;
-        }
+        from.StatCap = (int)Value;
 
         Effects.SendLocationParticles(
             EffectItem.Create(from.Location, from.Map, EffectItem.DefaultDuration),

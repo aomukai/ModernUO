@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Network;
@@ -7,14 +6,9 @@ using Server.Targeting;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class Banner : Item, IAddon, IDyable, IRewardItem
+[SerializationGenerator(1)]
+public partial class Banner : Item, IAddon, IDyable
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public Banner(int itemID) : base(itemID)
     {
@@ -27,10 +21,7 @@ public partial class Banner : Item, IAddon, IDyable, IRewardItem
     public bool FacingSouth => (ItemID & 0x1) == 0;
 
     public Item Deed =>
-        new BannerDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new BannerDeed();
 
     public bool CouldFit(IPoint3D p, Map map)
     {
@@ -59,16 +50,6 @@ public partial class Banner : Item, IAddon, IDyable, IRewardItem
         return true;
     }
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Core.ML && _isRewardItem)
-        {
-            list.Add(1076218); // 2nd Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
         if (!from.InRange(Location, 2))
@@ -89,39 +70,24 @@ public partial class Banner : Item, IAddon, IDyable, IRewardItem
             from.SendLocalizedMessage(1018330);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class BannerDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class BannerDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public BannerDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
     public override double DefaultWeight => 1.0;
     public override int LabelNumber => 1041007; // a banner deed
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076218); // 2nd Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             var house = BaseHouse.FindHouseAt(from);
@@ -283,7 +249,6 @@ public partial class BannerDeed : Item, IRewardItem
 
                 house.Addons.Add(banner);
 
-                banner.IsRewardItem = _banner.IsRewardItem;
                 banner.MoveToWorld(p3d, map);
 
                 _banner.Delete();
@@ -328,7 +293,10 @@ public partial class BannerDeed : Item, IRewardItem
 
             public override void OnResponse(NetState sender, in RelayInfo info)
             {
-                if (_banner?.Deleted != false || _house == null)
+                var from = sender.Mobile;
+                if (_banner?.Deleted != false || !_banner.IsChildOf(from.Backpack) ||
+                    _house?.IsOwner(from) != true || _house.Deleted || _house.Map != from.Map ||
+                    BaseHouse.FindHouseAt(from) != _house || info.ButtonID != (int)Buttons.East && info.ButtonID != (int)Buttons.South)
                 {
                     return;
                 }
@@ -336,7 +304,6 @@ public partial class BannerDeed : Item, IRewardItem
                 var banner = new Banner(_itemId + (info.ButtonID == (int)Buttons.East ? 1 : 0));
                 _house.Addons.Add(banner);
 
-                banner.IsRewardItem = _banner.IsRewardItem;
                 banner.MoveToWorld(_location, sender.Mobile.Map);
 
                 _banner.Delete();
@@ -349,5 +316,10 @@ public partial class BannerDeed : Item, IRewardItem
                 South
             }
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

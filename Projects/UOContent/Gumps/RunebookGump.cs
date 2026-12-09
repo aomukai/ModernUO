@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using Server.Items;
+using Server.Mobiles;
 using Server.Multis;
 using Server.Network;
 using Server.Prompts;
@@ -10,29 +11,75 @@ using Server.Spells.Seventh;
 
 namespace Server.Gumps;
 
-public class RunebookGump : DynamicGump
+public partial class RunebookGump : DynamicGump
 {
+    private const int EntriesPerIndex = 16;
+    private const int PreviousIndexButton = 201;
+    private const int NextIndexButton = 202;
+
     private readonly Runebook _book;
+    private readonly RunebookEntry[] _entries;
+    private readonly bool _chargeFree;
+    private readonly int _index;
+    private readonly int _indexCount;
+    private int IndexSize => _chargeFree ? RunesPerPage * 2 : EntriesPerIndex;
     public Runebook Book => _book;
 
     public override bool Singleton => true;
 
-    public RunebookGump(Runebook book) : base(150, 200) => _book = book;
+    public RunebookGump(Runebook book) : this(book, 0)
+    {
+    }
+
+    internal RunebookGump(Runebook book, int index, int detail = -1) : base(150, 200)
+    {
+        _book = book;
+        _chargeFree = ClassMapHooks.RunebookTravel != null;
+        _indexCount = IndexCount(book);
+        _index = Math.Clamp(index, 0, _indexCount - 1);
+
+        // Send one spread at a time so the packet size stays bounded as the book grows.
+        int first = _index * IndexSize;
+        _entries = new RunebookEntry[Math.Min(IndexSize, book.Entries.Count - first)];
+        book.Entries.CopyTo(first, _entries, 0, _entries.Length);
+
+        if (_chargeFree)
+        {
+            X = 8;
+            Y = 18;
+            _detail = detail >= 0 && detail < _entries.Length ? detail : -1;
+            _beforeSpread = first > 0 ? book.Entries[first - 1] : null;
+            int after = first + _entries.Length;
+            _afterSpread = after < book.Entries.Count ? book.Entries[after] : null;
+        }
+    }
+
+    private int IndexCount(Runebook book) => (book.Entries.Count - 1) / IndexSize + 1;
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
     {
+        if (_chargeFree)
+        {
+            AddSanctuaryLayout(ref builder);
+            return;
+        }
+
         AddBackground(ref builder);
         AddIndex(ref builder);
 
-        for (var page = 0; page < 8; ++page)
+        for (var page = 0; page < EntriesPerIndex / 2; ++page)
         {
             builder.AddPage(2 + page);
 
             builder.AddButton(125, 14, 2205, 2205, 0, GumpButtonType.Page, 1 + page);
 
-            if (page < 7)
+            if (page < EntriesPerIndex / 2 - 1)
             {
                 builder.AddButton(393, 14, 2206, 2206, 0, GumpButtonType.Page, 3 + page);
+            }
+            else if (_index + 1 < _indexCount)
+            {
+                builder.AddButton(393, 14, 2206, 2206, NextIndexButton);
             }
 
             for (var half = 0; half < 2; ++half)
@@ -125,30 +172,30 @@ public class RunebookGump : DynamicGump
         builder.AddPage(1);
 
         // Rename button
-        builder.AddButton(125, 15, 2472, 2473, 1);
-        builder.AddHtmlLocalized(158, 22, 100, 18, 1011299); // Rename book
+        int renameX = _index == 0 ? 125 : 148;
+        builder.AddButton(renameX, 15, 2472, 2473, 1);
+        builder.AddHtmlLocalized(renameX + 33, 22, 100, 18, 1011299); // Rename book
+        if (_indexCount > 1)
+        {
+            builder.AddLabel(300, 22, 0, $"Index {_index + 1}/{_indexCount}");
+        }
+        if (_index > 0)
+        {
+            builder.AddButton(125, 14, 2205, 2205, PreviousIndexButton);
+        }
 
         // List of entries
-        var entries = _book.Entries;
-
-        for (var i = 0; i < 16; ++i)
+        for (var i = 0; i < EntriesPerIndex; ++i)
         {
-            // Use charge button
-            builder.AddButton(130 + i / 8 * 160, 65 + i % 8 * 15, 2103, 2104, 2 + i * 6 + 0);
+            int column = i / 8 * 160;
+            int row = i % 8 * 15;
+            builder.AddButton(130 + column, 65 + row, 2103, 2104, 2 + i * 6);
 
             // Description label
-            if (i < entries.Count)
+            if (i < _entries.Length)
             {
-                var entry = entries[i];
-
-                builder.AddLabelCropped(
-                    145 + i / 8 * 160,
-                    60 + i % 8 * 15,
-                    115,
-                    17,
-                    GetMapHue(entry.Map),
-                    GetName(entry.Description)
-                );
+                var entry = _entries[i];
+                builder.AddLabelCropped(145 + column, 60 + row, 115, 17, GetMapHue(entry.Map), GetName(entry.Description));
             }
             else
             {
@@ -156,18 +203,23 @@ public class RunebookGump : DynamicGump
             }
         }
 
-        // Turn page button
-        builder.AddButton(393, 14, 2206, 2206, 0, GumpButtonType.Page, 2);
+        if (_index + 1 < _indexCount)
+        {
+            builder.AddButton(393, 14, 2206, 2206, NextIndexButton);
+        }
+        else
+        {
+            builder.AddButton(393, 14, 2206, 2206, 0, GumpButtonType.Page, 2);
+        }
     }
 
     private void AddDetails(ref DynamicGumpBuilder builder, int index, int half)
     {
-        // Use charge button
-        builder.AddButton(130 + half * 160, 65, 2103, 2104, 2 + index * 6 + 0);
+        builder.AddButton(130 + half * 160, 65, 2103, 2104, 2 + index * 6);
 
-        if (index < _book.Entries.Count)
+        if (index < _entries.Length)
         {
-            var e = _book.Entries[index];
+            var e = _entries[index];
 
             // Location labels
             var xLong = 0;
@@ -236,6 +288,11 @@ public class RunebookGump : DynamicGump
             return;
         }
 
+        if (_chargeFree && (from.Map != _book.Map || !_book.CheckAccess(from) || !from.CanSee(_book)))
+        {
+            return;
+        }
+
         var buttonID = info.ButtonID;
 
         if (buttonID == 1) // Rename book
@@ -243,7 +300,7 @@ public class RunebookGump : DynamicGump
             if (!_book.IsLockedDown || from.AccessLevel >= AccessLevel.GameMaster)
             {
                 from.SendLocalizedMessage(502414); // Please enter a title for the runebook:
-                from.Prompt = new InternalPrompt(_book);
+                from.Prompt = new InternalPrompt(_book, _chargeFree ? _index : 0);
             }
             else
             {
@@ -253,16 +310,43 @@ public class RunebookGump : DynamicGump
             return;
         }
 
-        buttonID -= 2;
-
-        var index = Math.DivRem(buttonID, 6, out var type);
-
-        if (index < 0 || index >= _book.Entries.Count)
+        if (buttonID == PreviousIndexButton && _index > 0)
+        {
+            _book.SendGumpTo(from, _index - 1);
+            return;
+        }
+        if (buttonID == NextIndexButton && _index + 1 < IndexCount(_book))
+        {
+            _book.SendGumpTo(from, _index + 1);
+            return;
+        }
+        if (_chargeFree && buttonID == BackToIndexButton && _detail >= 0)
+        {
+            _book.SendGumpTo(from, _index);
+            return;
+        }
+        if (buttonID < 2 || buttonID > 1 + IndexSize * 6)
         {
             return;
         }
 
-        var e = _book.Entries[index];
+        int slot = Math.DivRem(buttonID - 2, 6, out var type);
+        int index = _index * IndexSize + slot;
+        if (slot >= _entries.Length || index >= _book.Entries.Count || _entries[slot] != _book.Entries[index])
+        {
+            if (_chargeFree)
+            {
+                _book.SendGumpTo(from, _index);
+            }
+            return;
+        }
+
+        var e = _entries[slot];
+        if (_chargeFree)
+        {
+            RespondToSanctuaryEntry(from, slot, index, (RuneAction)type);
+            return;
+        }
 
         switch (type)
         {
@@ -290,7 +374,7 @@ public class RunebookGump : DynamicGump
 
                         if (!Core.ML)
                         {
-                            _book.SendGumpTo(from);
+                            _book.SendGumpTo(from, _index);
                         }
                     }
                     else
@@ -308,7 +392,7 @@ public class RunebookGump : DynamicGump
                         _book.Default = e;
 
                         // Resend the runebook gump
-                        _book.SendGumpTo(from);
+                        _book.SendGumpTo(from, _index);
 
                         from.SendLocalizedMessage(502417); // New default location set.
                     }
@@ -393,7 +477,13 @@ public class RunebookGump : DynamicGump
     {
         private readonly Runebook _book;
 
-        public InternalPrompt(Runebook book) => _book = book;
+        private readonly int _index;
+
+        public InternalPrompt(Runebook book, int index)
+        {
+            _book = book;
+            _index = index;
+        }
 
         public override void OnResponse(Mobile from, string text)
         {
@@ -405,7 +495,7 @@ public class RunebookGump : DynamicGump
             if (_book.CheckAccess(from))
             {
                 _book.Description = text.AsSpan().Trim().FixHtml();
-                _book.SendGumpTo(from);
+                _book.SendGumpTo(from, _index);
 
                 from.SendMessage("The book's title has been changed.");
             }
@@ -421,7 +511,7 @@ public class RunebookGump : DynamicGump
 
             if (!_book.Deleted && from.InRange(_book.GetWorldLocation(), Core.ML ? 3 : 1))
             {
-                _book.SendGumpTo(from);
+                _book.SendGumpTo(from, _index);
             }
         }
     }

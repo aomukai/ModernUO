@@ -83,7 +83,16 @@ public enum CorpseFlag
     /// <summary>
     ///     Was the owner an animated dead creature?
     /// </summary>
-    OwnerWasAnimatedDead = 0x00000800
+    OwnerWasAnimatedDead = 0x00000800,
+
+    SanctuaryHarvested = 0x00001000,
+    SanctuarySkeleton = 0x00002000,
+    SanctuaryZombie = 0x00004000,
+    SanctuaryNoRewards = 0x00008000,
+    SanctuaryConsumed = 0x00010000,
+    SanctuaryDeathCharged = 0x00020000,
+    SanctuaryRestInPeace = 0x00040000,
+    SanctuarySmallBody = 0x00080000
 }
 
 [SerializationGenerator(19, false)]
@@ -246,6 +255,7 @@ public partial class Corpse : Container, ICarvable
             SetFlag(CorpseFlag.OwnerWasBaseCreature, true);
             SetFlag(CorpseFlag.OwnerWasSummoned, ownerBaseCreature.Summoned);
             SetFlag(CorpseFlag.OwnerWasAnimatedDead, ownerBaseCreature.IsAnimatedDead);
+            SetFlag(CorpseFlag.SanctuarySmallBody, CorpseRecoveryHooks.SmallBody?.Invoke(ownerBaseCreature) == true);
         }
 
         if (hairItemId > 0)
@@ -402,10 +412,66 @@ public partial class Corpse : Container, ICarvable
     [CommandProperty(AccessLevel.GameMaster)]
     public bool OwnerWasAnimatedDead => GetFlag(CorpseFlag.OwnerWasAnimatedDead);
 
+    public bool SanctuarySmallBody => GetFlag(CorpseFlag.SanctuarySmallBody);
+
+    public bool SanctuaryRestInPeace
+    {
+        get => GetFlag(CorpseFlag.SanctuaryRestInPeace);
+        set => SetFlag(CorpseFlag.SanctuaryRestInPeace, value);
+    }
+
+    public bool SanctuaryConsumed
+    {
+        get => GetFlag(CorpseFlag.SanctuaryConsumed);
+        set => SetFlag(CorpseFlag.SanctuaryConsumed, value);
+    }
+
+    public bool SanctuaryDeathCharged
+    {
+        get => GetFlag(CorpseFlag.SanctuaryDeathCharged);
+        set => SetFlag(CorpseFlag.SanctuaryDeathCharged, value);
+    }
+
+    public bool SanctuaryNoRewards
+    {
+        get => GetFlag(CorpseFlag.SanctuaryNoRewards);
+        set => SetFlag(CorpseFlag.SanctuaryNoRewards, value);
+    }
+
+    public int SanctuaryUndeadKind
+    {
+        get => GetFlag(CorpseFlag.SanctuarySkeleton) ? 1 : GetFlag(CorpseFlag.SanctuaryZombie) ? 2 : 0;
+        set
+        {
+            SetFlag(CorpseFlag.SanctuarySkeleton, value == 1);
+            SetFlag(CorpseFlag.SanctuaryZombie, value == 2);
+        }
+    }
+
+    public bool SanctuaryHarvested
+    {
+        get => GetFlag(CorpseFlag.SanctuaryHarvested);
+        set => SetFlag(CorpseFlag.SanctuaryHarvested, value);
+    }
+
     public override bool DisplaysContent => false;
 
     public void Carve(Mobile from, Item item)
     {
+        if (from.Map != Map || !from.InRange(GetWorldLocation(), 2))
+        {
+            from.SendLocalizedMessage(500446); // That is too far away.
+            return;
+        }
+        if (CorpseRecoveryHooks.Available?.Invoke(this) == false)
+        {
+            return;
+        }
+        if (SanctuaryConsumed)
+        {
+            from.SendMessage("This corpse has already been used.");
+            return;
+        }
         if (IsCriminalAction(from) && (Map?.Rules & MapRules.HarmfulRestrictions) != 0)
         {
             if (Owner?.Player != true)
@@ -422,11 +488,11 @@ public partial class Corpse : Container, ICarvable
 
         var dead = Owner;
 
-        if (GetFlag(CorpseFlag.Carved) || dead == null)
+        if (GetFlag(CorpseFlag.Carved))
         {
             from.SendLocalizedMessage(500485); // You see nothing useful to carve from the corpse.
         }
-        else if (ShowsWornGear)
+        else if (ShowsWornGear && dead != null)
         {
             new Blood(0x122D).MoveToWorld(Location, Map);
 
@@ -465,6 +531,17 @@ public partial class Corpse : Container, ICarvable
         else if (dead is BaseCreature creature)
         {
             creature.OnCarve(from, this, item);
+            if (Carved)
+            {
+                ClassLootHooks.Carved?.Invoke(from, this);
+            }
+        }
+        else if (dead == null && ClassFoodHooks.Skinning?.Invoke(from, null, this) is { Amount: > 0 } skinning)
+        {
+            var bonus = ClassFoodHooks.CarveBonus?.Invoke(from, this) ?? 0;
+            BaseCreature.DropCarvedHides(from, this, skinning.Amount, skinning.Type, bonus);
+            Carved = true;
+            ClassLootHooks.Carved?.Invoke(from, this);
         }
         else
         {
@@ -589,12 +666,21 @@ public partial class Corpse : Container, ICarvable
     public void BeginDecay(TimeSpan delay)
     {
         _decayTimer?.Stop();
+        _decayTimer = null;
+        if (CorpseRecoveryHooks.ManagedDecay?.Invoke(this) == true)
+        {
+            return;
+        }
         _decayTimer = new InternalTimer(this, delay);
         _decayTimer.Start();
     }
 
+    [AfterDeserialization]
+    private void RestoreRecovery() => CorpseRecoveryHooks.Loaded?.Invoke(this);
+
     public override void OnAfterDelete()
     {
+        CorpseRecoveryHooks.Deleted?.Invoke(this);
         _decayTimer?.Stop();
         _decayTimer = null;
         _liftingWornItem = null;
@@ -629,9 +715,19 @@ public partial class Corpse : Container, ICarvable
 
         owner.Corpse = c;
 
+        if (owner is PlayerMobile player)
+        {
+            ClassCombatHooks.PlayerCorpseCreated?.Invoke(player, c);
+        }
+
         for (var i = 0; i < initialContent.Count; ++i)
         {
             var item = initialContent[i];
+
+            if (item.Deleted)
+            {
+                continue;
+            }
 
             if (Core.AOS && owner.Player && item.Parent == owner.Backpack)
             {
@@ -667,6 +763,7 @@ public partial class Corpse : Container, ICarvable
         }
 
         c.MoveToWorld(loc, map);
+        CorpseRecoveryHooks.Created?.Invoke(c);
 
         return c;
     }
@@ -750,6 +847,7 @@ public partial class Corpse : Container, ICarvable
     public override void SendInfoTo(NetState ns, ReadOnlySpan<byte> world = default)
     {
         base.SendInfoTo(ns, world);
+        CorpseRecoveryHooks.SendAppearance?.Invoke(this, ns);
 
         if (ShowsWornGear)
         {
@@ -781,10 +879,10 @@ public partial class Corpse : Container, ICarvable
     }
 
     public override bool CheckItemUse(Mobile from, Item item) =>
-        base.CheckItemUse(from, item) && (item == this || CanLoot(from, item));
+        CorpseRecoveryHooks.Available?.Invoke(this) != false && base.CheckItemUse(from, item) && (item == this || CanLoot(from, item));
 
     public override bool CheckLift(Mobile from, Item item, ref LRReason reject) =>
-        base.CheckLift(from, item, ref reject) && CanLoot(from, item);
+        CorpseRecoveryHooks.Available?.Invoke(this) != false && base.CheckLift(from, item, ref reject) && CanLoot(from, item);
 
     public override void OnItemUsed(Mobile from, Item item)
     {
@@ -839,6 +937,10 @@ public partial class Corpse : Container, ICarvable
         if (item == _liftingWornItem)
         {
             _liftingWornItem = null;
+        }
+        if (SanctuaryHarvested)
+        {
+            ClassLootHooks.ContentsChanged?.Invoke(this);
         }
     }
 
@@ -921,6 +1023,10 @@ public partial class Corpse : Container, ICarvable
 
     public virtual void Open(Mobile from, bool checkSelfLoot)
     {
+        if (CorpseRecoveryHooks.Available?.Invoke(this) == false)
+        {
+            return;
+        }
         if (from.AccessLevel <= AccessLevel.Player && !from.InRange(GetWorldLocation(), 2))
         {
             from.SendLocalizedMessage(500446); // That is too far away.
@@ -1082,6 +1188,9 @@ public partial class Corpse : Container, ICarvable
 
     public override void OnDoubleClick(Mobile from)
     {
+        if (ClassMountHooks.CorpseInteraction?.Invoke(from, this) == true)
+            return;
+
         Open(from, Core.AOS);
     }
 

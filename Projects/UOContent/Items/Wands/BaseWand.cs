@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ModernUO.Serialization;
+using Server.Engines.Craft;
 using Server.Network;
 using Server.Spells;
 using Server.Targeting;
@@ -40,6 +41,7 @@ public abstract partial class BaseWand : BaseBashing
     {
         _wandEffect = effect;
         _charges = Utility.RandomMinMax(minCharges, maxCharges);
+        TradeSkillHooks.WandCreated?.Invoke(this, _charges);
         Attributes.SpellChanneling = 1;
         Attributes.CastSpeed = -1;
         WeaponAttributes.MageWeapon = Utility.RandomMinMax(1, 10);
@@ -129,6 +131,7 @@ public abstract partial class BaseWand : BaseBashing
     public override void GetProperties(IPropertyList list)
     {
         base.GetProperties(list);
+        if (ClassGearHooks.Unidentified?.Invoke(this) == true) { return; }
 
         switch (_wandEffect)
         {
@@ -170,6 +173,11 @@ public abstract partial class BaseWand : BaseBashing
 
     public override void OnSingleClick(Mobile from)
     {
+        if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+        {
+            LabelTo(from, "Unidentified equipment");
+            return;
+        }
         if (!Core.UOTD)
         {
             OnSingleClickPreUOTD(from);

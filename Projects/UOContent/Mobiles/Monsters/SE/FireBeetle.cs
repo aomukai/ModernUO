@@ -1,4 +1,6 @@
 using ModernUO.Serialization;
+using Server.Collections;
+using Server.ContextMenus;
 using Server.Engines.Craft;
 using Server.Items;
 
@@ -74,6 +76,29 @@ namespace Server.Mobiles
         }
 
         public override bool OverrideBondingReqs() => true;
+
+        public override bool IsSnoop(Mobile from) =>
+            !PackAnimal.CheckAccess(this, from) && base.IsSnoop(from);
+
+        public override bool OnDragDrop(Mobile from, Item item)
+        {
+            if (ClassMountHooks.Managed?.Invoke(this) != true)
+                return base.OnDragDrop(from, item);
+            return CheckFeed(from, item) || PackAnimal.CheckAccess(this, from) && Backpack?.TryDropItem(from, item, true) == true;
+        }
+
+        public override bool CheckNonlocalDrop(Mobile from, Item item, Item target) =>
+            PackAnimal.CheckAccess(this, from);
+
+        public override bool CheckNonlocalLift(Mobile from, Item item) =>
+            PackAnimal.CheckAccess(this, from);
+
+        public override void GetContextMenuEntries(Mobile from, ref PooledRefList<ContextMenuEntry> list)
+        {
+            base.GetContextMenuEntries(from, ref list);
+            if (ClassMountHooks.Managed?.Invoke(this) == true)
+                PackAnimal.GetContextMenuEntries(this, from, ref list);
+        }
 
         public override int GetAngerSound() => 0x21D;
 

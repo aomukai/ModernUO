@@ -25,6 +25,9 @@ public abstract partial class BaseMount : BaseCreature, IMount
         InternalItem = new MountItem(this, itemID);
     }
 
+    // Used when a species previously serialized directly as a BaseCreature.
+    protected void DeserializeFormerCreature(IGenericReader reader) => base.Deserialize(reader);
+
     public virtual TimeSpan MountAbilityDelay => TimeSpan.Zero;
 
     [SerializableField(0)]
@@ -84,6 +87,7 @@ public abstract partial class BaseMount : BaseCreature, IMount
                 return;
             }
 
+            var previousRider = _rider;
             if (value == null)
             {
                 var loc = _rider.Location;
@@ -133,12 +137,14 @@ public abstract partial class BaseMount : BaseCreature, IMount
             }
 
             this.MarkDirty();
+            if (!World.Loading)
+                ClassMountHooks.RiderChanged?.Invoke(this, previousRider, value);
         }
     }
 
     public virtual void OnRiderDamaged(int amount, Mobile from, bool willKill)
     {
-        if (_rider == null)
+        if (_rider == null || ClassMountHooks.Managed?.Invoke(this) == true)
         {
             return;
         }
@@ -155,6 +161,7 @@ public abstract partial class BaseMount : BaseCreature, IMount
     public override bool OnBeforeDeath()
     {
         Rider = null;
+        ClassMountHooks.BeforeDeath?.Invoke(this);
         return base.OnBeforeDeath();
     }
 
@@ -189,7 +196,7 @@ public abstract partial class BaseMount : BaseCreature, IMount
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (IsDeadPet)
+        if (IsDeadPet || ClassMountHooks.CanRide?.Invoke(from, this) == false)
         {
             return;
         }

@@ -19,21 +19,6 @@ public abstract class NecromancerSpell : Spell
     // Necromancer spells are not affected by fast cast items, though they are by fast cast recovery
     public override double CastDelayFastScalar => Core.SE ? base.CastDelayFastScalar : 0;
 
-    public override int ComputeKarmaAward()
-    {
-        // TODO: Verify this formula being that Necro spells don't HAVE a circle.
-        // int karma = -(70 + (10 * (int)Circle));
-        var karma = -(40 + (int)(10 * (CastDelayBase.TotalSeconds / CastDelaySecondsPerTick)));
-
-        // Pub 36: "Added a new property called Increased Karma Loss which grants higher karma loss for casting necromancy spells."
-        if (Core.ML)
-        {
-            karma += AOS.Scale(karma, AosAttributes.GetValue(Caster, AosAttribute.IncreasedKarmaLoss));
-        }
-
-        return karma;
-    }
-
     public override void GetCastSkills(out double min, out double max)
     {
         min = RequiredSkill;

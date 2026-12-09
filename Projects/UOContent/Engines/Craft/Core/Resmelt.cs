@@ -41,6 +41,11 @@ namespace Server.Engines.Craft
 
             private SmeltResult Resmelt(Mobile from, Item item, CraftResource resource)
             {
+                if (!ClassEconomyHooks.AllowLegacySalvage(from, item))
+                {
+                    return SmeltResult.Invalid;
+                }
+
                 try
                 {
                     if (Ethic.IsImbued(item))

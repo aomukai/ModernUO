@@ -2,6 +2,7 @@ using Server.Collections;
 using Server.Factions;
 using Server.Items;
 using Server.Misc;
+using Server.Mobiles;
 using Server.Regions;
 using Server.Spells.Fifth;
 using Server.Spells.Fourth;
@@ -69,6 +70,11 @@ namespace Server.Spells.Third
                 SpellHelper.Turn(Caster, orig);
 
                 var m = Caster;
+
+                if (m is PlayerMobile && ClassMapHooks.TeleportFollowers != null)
+                {
+                    BaseCreature.TeleportPets(m, to, map);
+                }
 
                 m.Location = to;
                 m.ProcessDelta();

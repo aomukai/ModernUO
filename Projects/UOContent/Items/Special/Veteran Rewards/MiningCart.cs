@@ -1,6 +1,5 @@
 using System;
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 
@@ -14,19 +13,14 @@ public enum MiningCartType
     GemEast = 103
 }
 
-[SerializationGenerator(3)]
-public partial class MiningCart : BaseAddon, IRewardItem
+[SerializationGenerator(4)]
+public partial class MiningCart : BaseAddon
 {
     [SerializableField(0, setter: "private")]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private MiningCartType _cartType;
 
-    [InvalidateProperties]
-    [SerializableField(1)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
-    [SerializableField(4, getter: "private", setter: "private")]
+    [SerializableField(3, getter: "private", setter: "private")]
     private DateTime _lastResourceTime;
 
     [Constructible]
@@ -94,11 +88,11 @@ public partial class MiningCart : BaseAddon, IRewardItem
         get
         {
             GiveResources();
-            return new MiningCartDeed { IsRewardItem = IsRewardItem, Gems = _gems, Ore = _ore };
+            return new MiningCartDeed { Gems = _gems, Ore = _ore };
         }
     }
 
-    [SerializableProperty(2)]
+    [SerializableProperty(1)]
     [CommandProperty(AccessLevel.GameMaster)]
     public int Gems
     {
@@ -114,7 +108,7 @@ public partial class MiningCart : BaseAddon, IRewardItem
         }
     }
 
-    [SerializableProperty(3)]
+    [SerializableProperty(2)]
     [CommandProperty(AccessLevel.GameMaster)]
     public int Ore
     {
@@ -161,24 +155,6 @@ public partial class MiningCart : BaseAddon, IRewardItem
     {
         var house = BaseHouse.FindHouseAt(this);
 
-        /*
-         * Unique problems have unique solutions.  OSI does not have a problem with 1000s of mining carts
-         * due to the fact that they have only a miniscule fraction of the number of 10 year vets that a
-         * typical RunUO shard will have (RunUO's scaled down account aging system makes this a unique problem),
-         * and the "freeness" of free accounts. We also dont have mitigating factors like inactive (unpaid)
-         * accounts not gaining veteran time.
-         *
-         * The lack of high end vets and vet rewards on OSI has made testing the *exact* ranging/stacking
-         * behavior of these things all but impossible, so either way its just an estimation.
-         *
-         * If youd like your shard's carts/stumps to work the way they did before, simply replace the check
-         * below with this line of code:
-         *
-         * if (!from.InRange(GetWorldLocation(), 2)
-         *
-         * However, I am sure these checks are more accurate to OSI than the former version was.
-         *
-         */
 
         if (!from.InRange(GetWorldLocation(), 2) || !from.InLOS(this) || !(from.Z - Z > -3 && from.Z - Z < 3))
         {
@@ -211,7 +187,7 @@ public partial class MiningCart : BaseAddon, IRewardItem
                             5 => new GoldIngot(),
                             6 => new AgapiteIngot(),
                             7 => new VeriteIngot(),
-                            _ => new ValoriteIngot(),
+                            _ => new ValoriteIngot()
                         };
 
                         var amount = Math.Min(10, _ore);
@@ -291,7 +267,7 @@ public partial class MiningCart : BaseAddon, IRewardItem
     {
         _cartType = (MiningCartType)reader.ReadInt();
 
-        _isRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
         _gems = reader.ReadInt();
         _ore = reader.ReadInt();
 
@@ -303,21 +279,24 @@ public partial class MiningCart : BaseAddon, IRewardItem
     {
         GiveResources();
     }
+
+    private void MigrateFrom(V3Content content)
+    {
+        _cartType = content.CartType;
+        _gems = content.Gems;
+        _ore = content.Ore;
+        _lastResourceTime = content.LastResourceTime;
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class MiningCartDeed : BaseAddonDeed, IRewardItem, IRewardOption
+[SerializationGenerator(1)]
+public partial class MiningCartDeed : BaseAddonDeed, IRewardOption
 {
-    [InvalidateProperties]
     [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
-    [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _gems;
 
-    [SerializableField(2)]
+    [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _ore;
 
@@ -329,7 +308,7 @@ public partial class MiningCartDeed : BaseAddonDeed, IRewardItem, IRewardOption
     public override int LabelNumber => 1080385; // deed for a mining cart decoration
 
     public override BaseAddon Addon =>
-        new MiningCart(_cartType) { IsRewardItem = _isRewardItem, Gems = Gems, Ore = Ore };
+        new MiningCart(_cartType) { Gems = Gems, Ore = Ore };
 
     public void GetOptions(RewardOptionList list)
     {
@@ -349,23 +328,8 @@ public partial class MiningCartDeed : BaseAddonDeed, IRewardItem, IRewardOption
         }
     }
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1080457); // 10th Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             RewardOptionGump.DisplayTo(from, this);
@@ -374,5 +338,11 @@ public partial class MiningCartDeed : BaseAddonDeed, IRewardItem, IRewardOption
         {
             from.SendLocalizedMessage(1062334); // This item must be in your backpack to be used.
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        _gems = content.Gems;
+        _ore = content.Ore;
     }
 }

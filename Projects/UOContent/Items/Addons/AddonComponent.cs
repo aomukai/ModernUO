@@ -142,7 +142,13 @@ namespace Server.Items
             }
         }
 
-        public override void OnDoubleClick(Mobile from) => _addon?.OnComponentUsed(this, from);
+        public static System.Func<Mobile, AddonComponent, bool> UsePublicStation { get; set; }
+
+        public override void OnDoubleClick(Mobile from)
+        {
+            if (UsePublicStation?.Invoke(from, this) != true)
+                _addon?.OnComponentUsed(this, from);
+        }
 
         public override void OnLocationChange(Point3D old)
         {

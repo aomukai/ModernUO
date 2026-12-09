@@ -1,26 +1,20 @@
 using System;
 using System.Runtime.CompilerServices;
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 
 namespace Server.Items;
 
-[SerializationGenerator(1)]
-public partial class TreeStump : BaseAddon, IRewardItem
+[SerializationGenerator(2)]
+public partial class TreeStump : BaseAddon
 {
     [InvalidateProperties]
     [SerializableField(0)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
-    [InvalidateProperties]
-    [SerializableField(1)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _logs;
 
-    [SerializableField(2)]
+    [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster, AccessLevel.Administrator)]
     private DateTime _lastChecked;
 
@@ -34,7 +28,6 @@ public partial class TreeStump : BaseAddon, IRewardItem
     public override BaseAddonDeed Deed =>
         new TreeStumpDeed
         {
-            IsRewardItem = _isRewardItem,
             Logs = _logs
         };
 
@@ -51,24 +44,6 @@ public partial class TreeStump : BaseAddon, IRewardItem
     {
         var house = BaseHouse.FindHouseAt(this);
 
-        /*
-         * Unique problems have unique solutions.  OSI does not have a problem with 1000s of mining carts
-         * due to the fact that they have only a miniscule fraction of the number of 10 year vets that a
-         * typical RunUO shard will have (RunUO's scaled down account aging system makes this a unique problem),
-         * and the "freeness" of free accounts. We also dont have mitigating factors like inactive (unpaid)
-         * accounts not gaining veteran time.
-         *
-         * The lack of high end vets and vet rewards on OSI has made testing the *exact* ranging/stacking
-         * behavior of these things all but impossible, so either way its just an estimation.
-         *
-         * If youd like your shard's carts/stumps to work the way they did before, simply replace the check
-         * below with this line of code:
-         *
-         * if (!from.InRange(GetWorldLocation(), 2)
-         *
-         * However, I am sure these checks are more accurate to OSI than the former version was.
-         *
-         */
 
         if (!from.InRange(GetWorldLocation(), 2) || !from.InLOS(this) || !(from.Z - Z > -3 && from.Z - Z < 3))
         {
@@ -118,7 +93,7 @@ public partial class TreeStump : BaseAddon, IRewardItem
 
     private void Deserialize(IGenericReader reader, int version)
     {
-        _isRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
         _logs = reader.ReadInt();
 
         var next = reader.ReadDateTime();
@@ -130,18 +105,19 @@ public partial class TreeStump : BaseAddon, IRewardItem
 
         _lastChecked = next - TimeSpan.FromDays(1);
     }
+
+    private void MigrateFrom(V1Content content)
+    {
+        _logs = content.Logs;
+        _lastChecked = content.LastChecked;
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class TreeStumpDeed : BaseAddonDeed, IRewardItem, IRewardOption
+[SerializationGenerator(1)]
+public partial class TreeStumpDeed : BaseAddonDeed, IRewardOption
 {
     [InvalidateProperties]
     [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
-    [InvalidateProperties]
-    [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _logs;
 
@@ -155,7 +131,6 @@ public partial class TreeStumpDeed : BaseAddonDeed, IRewardItem, IRewardOption
     public override BaseAddon Addon =>
         new TreeStump(_itemID)
         {
-            IsRewardItem = _isRewardItem,
             Logs = _logs
         };
 
@@ -184,23 +159,8 @@ public partial class TreeStumpDeed : BaseAddonDeed, IRewardItem, IRewardOption
         }
     }
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076223); // 7th Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             RewardOptionGump.DisplayTo(from, this);
@@ -209,5 +169,10 @@ public partial class TreeStumpDeed : BaseAddonDeed, IRewardItem, IRewardOption
         {
             from.SendLocalizedMessage(1062334); // This item must be in your backpack to be used.
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        _logs = content.Logs;
     }
 }

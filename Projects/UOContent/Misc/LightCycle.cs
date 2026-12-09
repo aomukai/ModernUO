@@ -12,6 +12,7 @@ namespace Server
     {
         public const int DayLevel = 0;
         public const int NightLevel = 12;
+        public const int MalasTwilightLevel = 22;
         public const int DungeonLevel = 26;
         public const int JailLevel = 9;
 
@@ -66,6 +67,11 @@ namespace Server
             if (m_LevelOverride > int.MinValue)
             {
                 return m_LevelOverride;
+            }
+
+            if (from.Map == Map.Malas)
+            {
+                return MalasTwilightLevel;
             }
 
             Clock.GetTime(from.Map, from.X, from.Y, out var hours, out int minutes);

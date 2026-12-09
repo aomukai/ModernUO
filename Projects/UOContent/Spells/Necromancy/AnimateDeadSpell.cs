@@ -136,7 +136,7 @@ public class AnimateDeadSpell : NecromancerSpell, ITargetingSpell<Item>
         {
             var type = c.Owner?.GetType();
 
-            if (c.ItemID != 0x2006 || c.Animated || type == typeof(PlayerMobile) || type == null ||
+            if (c.ItemID != 0x2006 || c.SanctuaryRestInPeace || c.Animated || CorpseRecoveryHooks.CanAnimate?.Invoke(c) == false || type == typeof(PlayerMobile) || type == null ||
                 c.Owner?.Fame < 100 ||
                 c.Owner is BaseCreature creature && (creature.Summoned || creature.IsBonded))
             {
@@ -298,7 +298,7 @@ public class AnimateDeadSpell : NecromancerSpell, ITargetingSpell<Item>
 
     private static void SummonDelay_Callback(Mobile caster, Corpse corpse, Point3D loc, Map map, CreatureGroup group)
     {
-        if (corpse.Animated || corpse.Deleted || caster.Deleted)
+        if (corpse.SanctuaryRestInPeace || corpse.Animated || CorpseRecoveryHooks.CanAnimate?.Invoke(corpse) == false || corpse.Deleted || caster.Deleted)
         {
             return;
         }

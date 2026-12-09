@@ -21,6 +21,8 @@ namespace Server.Spells.Sixth
 
         public override bool DelayedDamage => true;
 
+        protected virtual int ReleaseSound => 0x20A;
+
         public void Target(Mobile m)
         {
             if (CheckHSequence(m))
@@ -52,12 +54,18 @@ namespace Server.Spells.Sixth
                     damage *= GetDamageScalar(m);
                 }
 
-                source.MovingParticles(m, 0x379F, 7, 0, false, true, 0, 0, 3043, 4043, 0x211, EffectLayer.RightHand, 0);
-                source.PlaySound(0x20A);
+                SendProjectile(source, m);
+                source.PlaySound(ReleaseSound);
 
-                SpellHelper.Damage(this, m, damage, 0, 0, 0, 0, 100);
+                DealDamage(m, damage);
             }
         }
+
+        protected virtual void SendProjectile(Mobile source, Mobile target) =>
+            source.MovingParticles(target, 0x379F, 7, 0, false, true, 0, 0, 3043, 4043, 0x211, EffectLayer.RightHand, 0);
+
+        protected virtual void DealDamage(Mobile target, double damage) =>
+            SpellHelper.Damage(this, target, damage, 0, 0, 0, 0, 100);
 
         public override void OnCast()
         {

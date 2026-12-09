@@ -81,7 +81,8 @@ public class MovementImpl : IMovementImpl
         var mobsLeft = _mobPools[1];
         var mobsRight = _mobPools[2];
 
-        var checkMobs = (m as BaseCreature)?.Controlled == false && (xForward != _goal.X || yForward != _goal.Y);
+        var checkMobs = ClassCombatHooks.Friendly?.Invoke(m, m) == true ||
+                        (m as BaseCreature)?.Controlled == false && (xForward != _goal.X || yForward != _goal.Y);
 
         if (checkMobs)
         {
@@ -482,6 +483,7 @@ public class MovementImpl : IMovementImpl
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool CanMoveOver(Mobile m, Mobile t) =>
+        ClassCombatHooks.PassThrough?.Invoke(m, t) == true ||
         !t.Alive || !m.Alive || t.IsDeadBondedPet || m.IsDeadBondedPet || t.Hidden && t.AccessLevel > AccessLevel.Player;
 
     private static void GetStartZ(Mobile m, Map map, Point3D loc, List<Item> itemList, out int zLow, out int zTop)

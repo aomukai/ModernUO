@@ -2,7 +2,6 @@ using System;
 using ModernUO.Serialization;
 using Server.Collections;
 using Server.ContextMenus;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Mobiles;
 using Server.Network;
@@ -22,11 +21,6 @@ public partial class AnkhOfSacrificeComponent : AddonComponent
     public override void GetContextMenuEntries(Mobile from, ref PooledRefList<ContextMenuEntry> list)
     {
         base.GetContextMenuEntries(from, ref list);
-
-        if (Core.UOTD && !Core.AOS && from is PlayerMobile mobile)
-        {
-            list.Add(new Ankhs.LockKarmaEntry(mobile.KarmaLocked));
-        }
 
         list.Add(new ResurrectEntry());
     }
@@ -111,14 +105,9 @@ public partial class AnkhOfSacrificeComponent : AddonComponent
     }
 }
 
-[SerializationGenerator(0)]
-public partial class AnkhOfSacrificeAddon : BaseAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class AnkhOfSacrificeAddon : BaseAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public AnkhOfSacrificeAddon(bool east)
     {
@@ -145,10 +134,7 @@ public partial class AnkhOfSacrificeAddon : BaseAddon, IRewardItem
     public override bool HandlesOnMovement => true;
 
     public override BaseAddonDeed Deed =>
-        new AnkhOfSacrificeDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new AnkhOfSacrificeDeed();
 
     public override void OnMovement(Mobile m, Point3D oldLocation)
     {
@@ -157,32 +143,28 @@ public partial class AnkhOfSacrificeAddon : BaseAddon, IRewardItem
             AnkhOfSacrificeComponent.Resurrect(m as PlayerMobile, this);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class AnkhOfSacrificeDeed : BaseAddonDeed, IRewardItem, IRewardOption
+[SerializationGenerator(1)]
+public partial class AnkhOfSacrificeDeed : BaseAddonDeed, IRewardOption
 {
     private bool _east;
 
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
-    public AnkhOfSacrificeDeed(bool isRewardItem = false)
+    public AnkhOfSacrificeDeed()
     {
         LootType = LootType.Blessed;
-        _isRewardItem = isRewardItem;
     }
 
     public override int LabelNumber => 1080397; // Deed For An Ankh Of Sacrifice
 
     public override BaseAddon Addon =>
-        new AnkhOfSacrificeAddon(_east)
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new AnkhOfSacrificeAddon(_east);
 
     public void GetOptions(RewardOptionList list)
     {
@@ -207,11 +189,6 @@ public partial class AnkhOfSacrificeDeed : BaseAddonDeed, IRewardItem, IRewardOp
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             RewardOptionGump.DisplayTo(from, this);
@@ -222,13 +199,8 @@ public partial class AnkhOfSacrificeDeed : BaseAddonDeed, IRewardItem, IRewardOp
         }
     }
 
-    public override void GetProperties(IPropertyList list)
+    private void MigrateFrom(V0Content content)
     {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1080457); // 10th Year Veteran Reward
-        }
+        // The previous version stored only the retired item flag.
     }
 }

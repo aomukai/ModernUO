@@ -1,18 +1,12 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Network;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class RewardPottedCactus : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class RewardPottedCactus : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public RewardPottedCactus() : this(Utility.RandomMinMax(0x1E0F, 0x1E14))
     {
@@ -26,16 +20,16 @@ public partial class RewardPottedCactus : Item, IRewardItem
     public override double DefaultWeight => 5.0;
 
     public override bool ForceShowProperties => ObjectPropertyList.Enabled;
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class PottedCactusDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class PottedCactusDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public PottedCactusDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
@@ -44,11 +38,6 @@ public partial class PottedCactusDeed : Item, IRewardItem
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             PottedCactusGump.DisplayTo(from, this);
@@ -56,16 +45,6 @@ public partial class PottedCactusDeed : Item, IRewardItem
         else
         {
             from.SendLocalizedMessage(1042038); // You must have the object in your backpack to use it.
-        }
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076219); // 3rd Year Veteran Reward
         }
     }
 
@@ -121,10 +100,7 @@ public partial class PottedCactusDeed : Item, IRewardItem
                 return;
             }
 
-            var cactus = new RewardPottedCactus(info.ButtonID)
-            {
-                IsRewardItem = _deed.IsRewardItem
-            };
+            var cactus = new RewardPottedCactus(info.ButtonID);
 
             if (!sender.Mobile.PlaceInBackpack(cactus))
             {
@@ -136,5 +112,10 @@ public partial class PottedCactusDeed : Item, IRewardItem
                 _deed.Delete();
             }
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

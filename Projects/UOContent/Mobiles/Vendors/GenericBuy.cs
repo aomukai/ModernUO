@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ModernUO.Serialization;
 using Server.Items;
+using Server.Engines.Craft;
 
 namespace Server.Mobiles
 {
@@ -58,6 +59,7 @@ namespace Server.Mobiles
         {
             get
             {
+                if (TradeSkillHooks.ToolPrice?.Invoke(Type) is int toolPrice) { return toolPrice; }
                 if (DefaultPrice != 0)
                 {
                     if (m_Price > 5000000)
@@ -90,14 +92,20 @@ namespace Server.Mobiles
 
         public int Amount
         {
-            get => m_Amount;
+            get => MaterialProcessHooks.StockAllowed?.Invoke(Type) == false ? 0 : m_Amount;
             set => m_Amount = Math.Max(value, 0);
         }
 
         public int MaxAmount { get; set; }
 
         // get a new instance of an object (we just bought it)
-        public virtual IEntity GetEntity() => Type.CreateInstance<IEntity>(Args);
+        public virtual IEntity GetEntity()
+        {
+            if (MaterialProcessHooks.StockAllowed?.Invoke(Type) == false) { return null; }
+            var entity = ItemOrigins.Create(ItemOrigin.Vendor, () => Type.CreateInstance<IEntity>(Args));
+            if (entity is BaseTool tool) { TradeSkillHooks.ToolSupplied?.Invoke(tool); }
+            return entity;
+        }
 
         // Attempt to restock with item, (return true if restock successful)
         public bool Restock(Item item, int amount) => false;
@@ -142,7 +150,7 @@ namespace Server.Mobiles
             m_DisplayEntity = null;
         }
 
-        public IEntity GetDisplayEntity()
+        public virtual IEntity GetDisplayEntity()
         {
             if (m_DisplayEntity?.Deleted == false)
             {

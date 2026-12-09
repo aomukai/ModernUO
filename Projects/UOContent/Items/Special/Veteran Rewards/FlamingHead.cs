@@ -1,19 +1,13 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Targeting;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class FlamingHead : StoneFaceTrapNoDamage, IAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class FlamingHead : StoneFaceTrapNoDamage, IAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public FlamingHead(StoneFaceTrapType type = StoneFaceTrapType.NorthWall)
     {
@@ -26,10 +20,7 @@ public partial class FlamingHead : StoneFaceTrapNoDamage, IAddon, IRewardItem
     public override bool ForceShowProperties => ObjectPropertyList.Enabled;
 
     public Item Deed =>
-        new FlamingHeadDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new FlamingHeadDeed();
 
     public bool CouldFit(IPoint3D p, Map map)
     {
@@ -57,16 +48,6 @@ public partial class FlamingHead : StoneFaceTrapNoDamage, IAddon, IRewardItem
         return false;
     }
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Core.ML && _isRewardItem)
-        {
-            list.Add(1076218); // 2nd Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
         if (!from.InRange(Location, 2))
@@ -87,39 +68,24 @@ public partial class FlamingHead : StoneFaceTrapNoDamage, IAddon, IRewardItem
             from.SendLocalizedMessage(1018328);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class FlamingHeadDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class FlamingHeadDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public FlamingHeadDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
     public override double DefaultWeight => 1.0;
     public override int LabelNumber => 1041050; // a flaming head deed
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076218); // 2nd Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             var house = BaseHouse.FindHouseAt(from);
@@ -208,15 +174,17 @@ public partial class FlamingHeadDeed : Item, IRewardItem
                 _              => StoneFaceTrapType.WestWall
             };
 
-            var head = new FlamingHead(facing)
-            {
-                IsRewardItem = _deed.IsRewardItem
-            };
+            var head = new FlamingHead(facing);
 
             _deed.Delete();
 
             house.Addons.Add(head);
             head.MoveToWorld(p3d, map);
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

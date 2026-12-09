@@ -197,7 +197,7 @@ public class StrangleSpell : NecromancerSpell, ITargetingSpell<Mobile>
                 damage *= 1.75;
             }
 
-            AOS.Damage(_target, _from, (int)damage, 0, 0, 0, 100, 0);
+            AOS.Damage(_target, _from, (int)damage, false, 0, 0, 0, 100, 0, spellDamage: true);
 
             // OSI: randomly revealed between first and third damage tick, guessing 60% chance
             if (Utility.RandomDouble() < 0.40)

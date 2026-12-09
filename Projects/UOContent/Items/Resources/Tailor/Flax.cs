@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 using Server.Targeting;
 
@@ -85,6 +86,7 @@ public partial class Flax : Item
             }
             else
             {
+                if (MaterialProcessHooks.Spin?.Invoke(from, m_Flax, wheel) == true) { return; }
                 m_Flax.Consume();
                 wheel.BeginSpin(m_Flax.OnSpun, from, m_Flax.Hue);
             }

@@ -23,9 +23,11 @@ public abstract partial class BaseJewel : Item, ICraftable, IAosItem
 {
     [EncodedInt]
     [InvalidateProperties]
-    [SerializableField(0)]
+    [SerializableField(0, fieldChanged: nameof(MaximumDurabilityChanged))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _maxHitPoints;
+
+    private void MaximumDurabilityChanged(int oldValue, int newValue) => ClassGearHooks.DurabilityChanged?.Invoke(this);
 
     [SerializableField(3)]
     [InvalidateProperties]
@@ -76,7 +78,8 @@ public abstract partial class BaseJewel : Item, ICraftable, IAosItem
         {
             if (value != _hitPoints && _maxHitPoints > 0)
             {
-                _hitPoints = value;
+                _hitPoints = ClassGearHooks.KeepBroken?.Invoke(this) == true ? Math.Max(0, value) : value;
+                ClassGearHooks.DurabilityChanged?.Invoke(this);
 
                 if (_hitPoints < 0)
                 {
@@ -214,6 +217,11 @@ public abstract partial class BaseJewel : Item, ICraftable, IAosItem
 
     public override void OnSingleClick(Mobile from)
     {
+        if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+        {
+            LabelTo(from, "Unidentified equipment");
+            return;
+        }
         if (!Core.UOTD)
         {
             OnSingleClickPreUOTD(from);
@@ -373,9 +381,18 @@ public abstract partial class BaseJewel : Item, ICraftable, IAosItem
         }
     }
 
+    public override bool CanEquip(Mobile from) =>
+        ClassGearHooks.CanEquip?.Invoke(this, from) != false && base.CanEquip(from);
+
     public override void GetProperties(IPropertyList list)
     {
+        if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+        {
+            return;
+        }
+
         base.GetProperties(list);
+
 
         SkillBonuses.GetProperties(list);
 

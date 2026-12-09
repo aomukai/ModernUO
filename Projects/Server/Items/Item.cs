@@ -227,6 +227,7 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
     [Constructible]
     public Item(int itemID = 0)
     {
+        Origin = ItemOrigins.Current;
         m_ItemID = itemID;
         Serial = World.NewItem;
 
@@ -798,6 +799,9 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
     public bool PlayerConstructed { get; set; }
 
     [CommandProperty(AccessLevel.GameMaster)]
+    public ItemOrigin Origin { get; private set; }
+
+    [CommandProperty(AccessLevel.GameMaster)]
     public bool QuestItem
     {
         get => GetFlag(ImplFlag.QuestItem);
@@ -887,7 +891,8 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
 
     public virtual void Serialize(IGenericWriter writer)
     {
-        writer.Write(11); // version
+        writer.Write(12); // version
+        writer.Write((byte)Origin);
 
         var flags = SaveFlag.None;
 
@@ -2518,6 +2523,8 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
 
     public virtual bool CanStackWith(Item dropped) =>
         dropped.Stackable && Stackable &&
+        dropped.Origin == Origin &&
+        (ItemStateHooks.CanStack?.Invoke(this, dropped) ?? true) &&
         dropped.GetType() == GetType() &&
         dropped.ItemID == ItemID &&
         dropped.Hue == Hue &&
@@ -2529,7 +2536,7 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
 
     public virtual bool StackWith(Mobile from, Item dropped, bool playSound)
     {
-        if (!CanStackWith(dropped))
+        if (dropped.Origin != Origin || !(ItemStateHooks.CanStack?.Invoke(this, dropped) ?? true) || !CanStackWith(dropped))
         {
             return false;
         }
@@ -2638,6 +2645,7 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
         try
         {
             GetProperties(list);
+            if (Parent == null) ItemStateHooks.WorldProperties?.Invoke(this, list);
             AppendChildProperties(list);
             list.Terminate();
         }
@@ -2845,6 +2853,13 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
 
         switch (version)
         {
+            case 12:
+                Origin = (ItemOrigin)reader.ReadByte();
+                if (!Enum.IsDefined(Origin))
+                {
+                    throw new InvalidOperationException("Invalid saved item origin.");
+                }
+                goto case 11;
             case 11:
             case 10:
             case 9:
@@ -3665,6 +3680,7 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
     // Warning: This uses reflection and is slow!
     public static void CopyProperties(Item src, Item dest)
     {
+        dest.Origin = src.Origin;
         var props = src.GetType().GetProperties();
 
         for (var i = 0; i < props.Length; i++)
@@ -3690,6 +3706,7 @@ public partial class Item : IHued, IComparable<Item>, ISpawnable, IObjectPropert
                 // ignored
             }
         }
+        ItemStateHooks.Copied?.Invoke(src, dest);
     }
 
     public virtual bool OnDragLift(Mobile from) => true;

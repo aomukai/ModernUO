@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -294,6 +295,7 @@ public partial class TreasureMap : MapItem
 
     public void OnBeginDig(Mobile from)
     {
+        if (ClassMapHooks.TreasureUsed?.Invoke(from, this) == true) { return; }
         if (_completed)
         {
             from.SendLocalizedMessage(503028); // The treasure for this map has already been found.
@@ -330,6 +332,7 @@ public partial class TreasureMap : MapItem
 
     public override void OnDoubleClick(Mobile from)
     {
+        if (ClassMapHooks.TreasureUsed?.Invoke(from, this) == true) { return; }
         if (!from.InRange(GetWorldLocation(), 2))
         {
             from.LocalOverheadMessage(MessageType.Regular, 0x3B2, 1019045); // I can't reach that.
@@ -386,6 +389,8 @@ public partial class TreasureMap : MapItem
 
     public void Decode(Mobile from)
     {
+        if (ClassMapHooks.TreasureUsed?.Invoke(from, this) == true) { return; }
+        if (!TradeSkillHooks.Check(from, SkillName.Cartography, this)) { return; }
         if (_completed || _decoder != null)
         {
             return;
@@ -430,6 +435,7 @@ public partial class TreasureMap : MapItem
 
     public override void DisplayTo(Mobile from)
     {
+        if (ClassMapHooks.TreasureUsed?.Invoke(from, this) == true) { return; }
         if (_completed)
         {
             SendLocalizedMessageTo(from, 503014); // This treasure hunt has already been completed.
@@ -593,6 +599,7 @@ public partial class TreasureMap : MapItem
                 };
 
                 var loc = m_Map.ChestLocation;
+                maxRange = ClassMapHooks.SearchRange?.Invoke(from, maxRange) ?? maxRange;
                 int x = loc.X, y = loc.Y;
 
                 var chest3D0 = new Point3D(loc, 0);

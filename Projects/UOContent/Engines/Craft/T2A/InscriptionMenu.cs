@@ -41,7 +41,7 @@ public class InscriptionMenu : ItemListMenu
     };
 
     private InscriptionMenu(Mobile from, BaseTool tool, Category category)
-        : base(GetQuestion(category), BuildFilteredEntries(from, category))
+        : base(GetQuestion(category), BuildFilteredEntries(from, category), WorkshopMenuId)
     {
         _tool = tool;
         _category = category;

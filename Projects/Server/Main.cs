@@ -584,7 +584,8 @@ public static class Core
 
         Console.CancelKeyPress += Console_CancelKeyPressed;
 
-        Headless = Console.IsInputRedirected;
+        Headless = Console.IsInputRedirected
+            && Environment.GetEnvironmentVariable("SANCTUARY_LAUNCHER_MANAGED") != "1";
         if (Headless)
         {
             logger.Information("Headless mode detected (stdin is not a TTY); interactive console input is disabled.");
@@ -636,7 +637,8 @@ public static class Core
         _lateWakePercent = Math.Clamp(lateWakePercent, 0, 100);
 
         // Unix truncates exit codes to a byte, so anything outside 1-255 cannot be told apart reliably.
-        var restartExitCode = ServerConfiguration.GetSetting("server.restartExitCode", 0);
+        var restartExitCode = int.TryParse(Environment.GetEnvironmentVariable("MODERNUO_RESTART_EXIT_CODE"), out var exitCode)
+            ? exitCode : ServerConfiguration.GetSetting("server.restartExitCode", 0);
         if (restartExitCode is < 0 or > 255)
         {
             logger.Warning(

@@ -19,13 +19,18 @@ public abstract class MonsterAbility
     public virtual TimeSpan MinTriggerCooldown => TimeSpan.Zero;
     public virtual TimeSpan MaxTriggerCooldown => TimeSpan.Zero;
 
+    // Read-only death-state capture; never rerolls or mutates a cooldown.
+    public long RemainingTriggerCooldown(BaseCreature source) =>
+        _nextTriggerTicks?.TryGetValue(source, out var next) == true ? Math.Max(0L, next - Core.TickCount) : 0L;
+
     /// <summary>
     /// Returns true if ability is not on cooldown, and the chance to trigger succeeds.
     /// </summary>
     /// <returns>Boolean indicating the ability can trigger.</returns>
     public virtual bool CanTrigger(BaseCreature source, MonsterAbilityTrigger trigger)
     {
-        if ((AbilityTrigger & trigger) == 0 || source is not { Alive: true, Deleted: false })
+        if ((AbilityTrigger & trigger) == 0 || source is not { Alive: true, Deleted: false }
+            || AbilityType == MonsterAbilityType.SummonCounter && ClassCombatHooks.CreatureSupportAllowed?.Invoke(source) == false)
         {
             return false;
         }

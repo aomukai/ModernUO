@@ -1,17 +1,11 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Mobiles;
 
 namespace Server.Items;
 
-[SerializationGenerator(1)]
-public partial class CharacterStatueMaker : Item, IRewardItem
+[SerializationGenerator(2)]
+public partial class CharacterStatueMaker : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     public CharacterStatueMaker(StatueType type) : base(0x32F0)
     {
         _statueType = type;
@@ -25,7 +19,7 @@ public partial class CharacterStatueMaker : Item, IRewardItem
 
     public override int LabelNumber => 1076173; // Character Statue Maker
 
-    [SerializableField(1, fieldChanged: nameof(OnStatueTypeChanged))]
+    [SerializableField(0, fieldChanged: nameof(OnStatueTypeChanged))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private StatueType _statueType;
 
@@ -36,11 +30,6 @@ public partial class CharacterStatueMaker : Item, IRewardItem
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this, new object[] { _statueType }))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             if (!from.IsBodyMod)
@@ -59,25 +48,20 @@ public partial class CharacterStatueMaker : Item, IRewardItem
         }
     }
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076222); // 6th Year Veteran Reward
-        }
-    }
-
     private void Deserialize(IGenericReader reader, int version)
     {
-        _isRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
         _statueType = (StatueType)reader.ReadInt();
     }
 
     public void InvalidateHue()
     {
         Hue = 0xB8F + (int)_statueType * 4;
+    }
+
+    private void MigrateFrom(V1Content content)
+    {
+        _statueType = content.StatueType;
     }
 }
 

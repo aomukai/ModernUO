@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 
 namespace Server.Items
 {
@@ -151,17 +150,13 @@ namespace Server.Items
     }
 
     [Flippable]
-    [SerializationGenerator(0, false)]
-    public partial class RewardRobe : BaseOuterTorso, IRewardItem
+    [SerializationGenerator(1, false)]
+    public partial class RewardRobe : BaseOuterTorso
     {
         [InvalidateProperties]
         [SerializableField(0)]
         [SerializedCommandProperty(AccessLevel.GameMaster)]
         private int _number;
-
-        [SerializableField(1)]
-        [SerializedCommandProperty(AccessLevel.GameMaster)]
-        private bool _isRewardItem;
 
         [Constructible]
         public RewardRobe(int hue = 0, int labelNumber = 0) : base(0x1F03, hue)
@@ -202,26 +197,6 @@ namespace Server.Items
             return false;
         }
 
-        public override void GetProperties(IPropertyList list)
-        {
-            base.GetProperties(list);
-
-            if (Core.ML && IsRewardItem)
-            {
-                // X Year Veteran Reward
-                list.Add(
-                    RewardSystem.GetRewardYearLabel(
-                        this,
-                        new object[] { Hue, _number }
-                    )
-                );
-            }
-        }
-
-        public override bool CanEquip(Mobile m) =>
-            base.CanEquip(m) &&
-            (!IsRewardItem || RewardSystem.CheckIsUsableBy(m, this, new object[] { Hue, _number }));
-
         [AfterDeserialization]
         private void AfterDeserialization()
         {
@@ -230,20 +205,21 @@ namespace Server.Items
                 mobile.VirtualArmorMod += 2;
             }
         }
+
+        private void MigrateFrom(V0Content content)
+        {
+            _number = content.Number;
+        }
     }
 
     [Flippable]
-    [SerializationGenerator(0, false)]
-    public partial class RewardDress : BaseOuterTorso, IRewardItem
+    [SerializationGenerator(1, false)]
+    public partial class RewardDress : BaseOuterTorso
     {
         [InvalidateProperties]
         [SerializableField(0)]
         [SerializedCommandProperty(AccessLevel.GameMaster)]
         private int _number;
-
-        [SerializableField(1)]
-        [SerializedCommandProperty(AccessLevel.GameMaster)]
-        private bool _isRewardItem;
 
         [Constructible]
         public RewardDress(int hue = 0, int labelNumber = 0) : base(0x1F01, hue)
@@ -284,26 +260,6 @@ namespace Server.Items
             return false;
         }
 
-        public override void GetProperties(IPropertyList list)
-        {
-            base.GetProperties(list);
-
-            if (_isRewardItem)
-            {
-                // X Year Veteran Reward
-                list.Add(
-                    RewardSystem.GetRewardYearLabel(
-                        this,
-                        new object[] { Hue, _number }
-                    )
-                );
-            }
-        }
-
-        public override bool CanEquip(Mobile m) =>
-            base.CanEquip(m) &&
-            (!_isRewardItem || RewardSystem.CheckIsUsableBy(m, this, new object[] { Hue, _number }));
-
         [AfterDeserialization]
         private void AfterDeserialization()
         {
@@ -311,6 +267,11 @@ namespace Server.Items
             {
                 mobile.VirtualArmorMod += 2;
             }
+        }
+
+        private void MigrateFrom(V0Content content)
+        {
+            _number = content.Number;
         }
     }
 

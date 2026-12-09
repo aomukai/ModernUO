@@ -1131,24 +1131,6 @@
     ]
   },
   {
-    "category": "Items.Magical.Ethereal Mounts",
-    "objects": [
-      { "type": "ChargerOfTheFallen" },
-      { "type": "EtherealBeetle" },
-      { "type": "EtherealCuSidhe" },
-      { "type": "EtherealHiryu" },
-      { "type": "EtherealHorse" },
-      { "type": "EtherealKirin" },
-      { "type": "EtherealLlama" },
-      { "type": "EtherealOstard" },
-      { "type": "EtherealReptalon" },
-      { "type": "EtherealRidgeback" },
-      { "type": "EtherealSwampDragon" },
-      { "type": "EtherealUnicorn" },
-      { "type": "RideablePolarBear" }
-    ]
-  },
-  {
     "category": "Items.Magical.Potions.Agility",
     "objects": [
       { "type": "AgilityPotion" },

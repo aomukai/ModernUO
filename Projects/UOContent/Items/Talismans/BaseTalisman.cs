@@ -551,7 +551,13 @@ public partial class BaseTalisman : Item, IAosItem
 
     public override void GetProperties(IPropertyList list)
     {
+        if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+        {
+            return;
+        }
+
         base.GetProperties(list);
+
 
         if (Blessed)
         {

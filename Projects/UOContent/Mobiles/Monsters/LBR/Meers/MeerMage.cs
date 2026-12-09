@@ -98,7 +98,7 @@ namespace Server.Mobiles
                         }
                     }
 
-                    if (Utility.RandomDouble() < .1)
+                    if (Utility.RandomDouble() < .1 && ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false)
                     {
                         int[][] coord =
                         {

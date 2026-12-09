@@ -1,6 +1,5 @@
 using ModernUO.Serialization;
 using Server.Engines.Quests.Haven;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Network;
 using Server.Targeting;
@@ -20,17 +19,13 @@ public partial class CannonAddonComponent : AddonComponent
 
         if (Addon is CannonAddon addon)
         {
-            if (addon.IsRewardItem)
-            {
-                list.Add(1076223); // 7th Year Veteran Reward
-            }
 
             list.Add(1076207, addon.Charges); // Remaining Charges: ~1_val~
         }
     }
 }
 
-[SerializationGenerator(1)]
+[SerializationGenerator(2)]
 public partial class CannonAddon : BaseAddon
 {
     private static readonly int[] m_Effects = { 0x36B0, 0x3728, 0x3709, 0x36FE };
@@ -84,8 +79,7 @@ public partial class CannonAddon : BaseAddon
     public override BaseAddonDeed Deed =>
         new CannonDeed
         {
-            Charges = _charges,
-            IsRewardItem = _isRewardItem
+            Charges = _charges
         };
 
     [SerializableProperty(1)]
@@ -96,24 +90,6 @@ public partial class CannonAddon : BaseAddon
         set
         {
             _charges = value;
-
-            foreach (var c in Components)
-            {
-                c.InvalidateProperties();
-            }
-
-            this.MarkDirty();
-        }
-    }
-
-    [SerializableProperty(2)]
-    [CommandProperty(AccessLevel.GameMaster)]
-    public bool IsRewardItem
-    {
-        get => _isRewardItem;
-        set
-        {
-            _isRewardItem = value;
 
             foreach (var c in Components)
             {
@@ -213,7 +189,7 @@ public partial class CannonAddon : BaseAddon
     {
         _cannonDirection = (CannonDirection)reader.ReadInt();
         _charges = reader.ReadInt();
-        _isRewardItem = reader.ReadBool();
+        reader.ReadBool(); // Retired item flag.
     }
 
     private class InternalTarget : Target
@@ -363,20 +339,21 @@ public partial class CannonAddon : BaseAddon
             Recharge
         }
     }
+
+    private void MigrateFrom(V1Content content)
+    {
+        _cannonDirection = content.CannonDirection;
+        _charges = content.Charges;
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class CannonDeed : BaseAddonDeed, IRewardItem, IRewardOption
+[SerializationGenerator(1)]
+public partial class CannonDeed : BaseAddonDeed, IRewardOption
 {
     [InvalidateProperties]
     [SerializableField(0)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _charges;
-
-    [InvalidateProperties]
-    [SerializableField(1)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     private CannonDirection _direction;
 
@@ -387,8 +364,7 @@ public partial class CannonDeed : BaseAddonDeed, IRewardItem, IRewardOption
 
     public override BaseAddon Addon => new CannonAddon(_direction)
     {
-        Charges = _charges,
-        IsRewardItem = _isRewardItem
+        Charges = _charges
     };
 
     public void GetOptions(RewardOptionList list)
@@ -413,21 +389,11 @@ public partial class CannonDeed : BaseAddonDeed, IRewardItem, IRewardOption
     {
         base.GetProperties(list);
 
-        if (_isRewardItem)
-        {
-            list.Add(1076223); // 7th Year Veteran Reward
-        }
-
         list.Add(1076207, _charges); // Remaining Charges: ~1_val~
     }
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             RewardOptionGump.DisplayTo(from, this);
@@ -436,5 +402,10 @@ public partial class CannonDeed : BaseAddonDeed, IRewardItem, IRewardOption
         {
             from.SendLocalizedMessage(1042038); // You must have the object in your backpack to use it.
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        _charges = content.Charges;
     }
 }

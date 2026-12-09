@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "Server.Items.CannonDeed",
+  "properties": [
+    {
+      "name": "Charges",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

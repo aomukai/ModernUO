@@ -1,0 +1,35 @@
+{
+  "version": 4,
+  "type": "Server.Items.MiningCart",
+  "properties": [
+    {
+      "name": "CartType",
+      "type": "Server.Items.MiningCartType",
+      "rule": "EnumMigrationRule"
+    },
+    {
+      "name": "Gems",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "Ore",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "LastResourceTime",
+      "type": "System.DateTime",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

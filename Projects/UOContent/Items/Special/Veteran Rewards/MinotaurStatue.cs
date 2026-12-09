@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 
 namespace Server.Items;
@@ -12,14 +11,9 @@ public enum MinotaurStatueType
     DefendEast = 103
 }
 
-[SerializationGenerator(0)]
-public partial class MinotaurStatue : BaseAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class MinotaurStatue : BaseAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public MinotaurStatue(MinotaurStatueType type)
     {
@@ -56,20 +50,17 @@ public partial class MinotaurStatue : BaseAddon, IRewardItem
     }
 
     public override BaseAddonDeed Deed =>
-        new MinotaurStatueDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new MinotaurStatueDeed();
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class MinotaurStatueDeed : BaseAddonDeed, IRewardItem, IRewardOption
+[SerializationGenerator(1)]
+public partial class MinotaurStatueDeed : BaseAddonDeed, IRewardOption
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     private MinotaurStatueType _statueType;
 
     [Constructible]
@@ -78,10 +69,7 @@ public partial class MinotaurStatueDeed : BaseAddonDeed, IRewardItem, IRewardOpt
     public override int LabelNumber => 1080409; // Minotaur Statue Deed
 
     public override BaseAddon Addon =>
-        new MinotaurStatue(_statueType)
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new MinotaurStatue(_statueType);
 
     public void GetOptions(RewardOptionList list)
     {
@@ -103,11 +91,6 @@ public partial class MinotaurStatueDeed : BaseAddonDeed, IRewardItem, IRewardOpt
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (IsChildOf(from.Backpack))
         {
             RewardOptionGump.DisplayTo(from, this);
@@ -118,13 +101,8 @@ public partial class MinotaurStatueDeed : BaseAddonDeed, IRewardItem, IRewardOpt
         }
     }
 
-    public override void GetProperties(IPropertyList list)
+    private void MigrateFrom(V0Content content)
     {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076218); // 2nd Year Veteran Reward
-        }
+        // The previous version stored only the retired item flag.
     }
 }

@@ -64,12 +64,14 @@ public abstract partial class BaseWeapon
     private bool ShouldSerializeDamageLevel() => _damageLevel != WeaponDamageLevel.Regular;
 
     [InvalidateProperties]
-    [SerializableField(5)]
+    [SerializableField(5, fieldChanged: nameof(MaximumDurabilityChanged))]
     [SaveFlag(nameof(ShouldSerializeMaxHitPoints))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private int _maxHitPoints;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void MaximumDurabilityChanged(int oldValue, int newValue) => ClassGearHooks.DurabilityChanged?.Invoke(this);
+
     private bool ShouldSerializeMaxHitPoints() => _maxHitPoints != 0;
 
     [InvalidateProperties]
@@ -376,7 +378,8 @@ public abstract partial class BaseWeapon
                 value = _maxHitPoints;
             }
 
-            _hitPoints = value;
+            _hitPoints = ClassGearHooks.KeepBroken?.Invoke(this) == true ? Math.Max(0, value) : value;
+            ClassGearHooks.DurabilityChanged?.Invoke(this);
 
             InvalidateProperties();
             this.MarkDirty();
@@ -390,7 +393,7 @@ public abstract partial class BaseWeapon
     [CommandProperty(AccessLevel.GameMaster)]
     public int StrRequirement
     {
-        get => _strRequirement == -1 ? Core.AOS ? AosStrengthReq : OldStrengthReq : _strRequirement;
+        get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.StrengthRequirement) ?? (_strRequirement == -1 ? Core.AOS ? AosStrengthReq : OldStrengthReq : _strRequirement);
         set
         {
             _strRequirement = value;
@@ -408,7 +411,7 @@ public abstract partial class BaseWeapon
     [CommandProperty(AccessLevel.GameMaster)]
     public int DexRequirement
     {
-        get => _dexRequirement == -1 ? Core.AOS ? AosDexterityReq : OldDexterityReq : _dexRequirement;
+        get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.DexterityRequirement) ?? (_dexRequirement == -1 ? Core.AOS ? AosDexterityReq : OldDexterityReq : _dexRequirement);
         set
         {
             _dexRequirement = value;
@@ -426,7 +429,7 @@ public abstract partial class BaseWeapon
     [CommandProperty(AccessLevel.GameMaster)]
     public int IntRequirement
     {
-        get => _intRequirement == -1 ? Core.AOS ? AosIntelligenceReq : OldIntelligenceReq : _intRequirement;
+        get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.IntelligenceRequirement) ?? (_intRequirement == -1 ? Core.AOS ? AosIntelligenceReq : OldIntelligenceReq : _intRequirement);
         set
         {
             _intRequirement = value;
@@ -444,7 +447,7 @@ public abstract partial class BaseWeapon
     [CommandProperty(AccessLevel.GameMaster)]
     public int MinDamage
     {
-        get => _minDamage == -1 ? Core.AOS ? AosMinDamage : OldMinDamage : _minDamage;
+        get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.MinDamage) ?? (_minDamage == -1 ? Core.AOS ? AosMinDamage : OldMinDamage : _minDamage);
         set
         {
             _minDamage = value;
@@ -462,7 +465,7 @@ public abstract partial class BaseWeapon
     [CommandProperty(AccessLevel.GameMaster)]
     public int MaxDamage
     {
-        get => _maxDamage == -1 ? Core.AOS ? AosMaxDamage : OldMaxDamage : _maxDamage;
+        get => ClassGearHooks.Stat?.Invoke(this, ClassGearStat.MaxDamage) ?? (_maxDamage == -1 ? Core.AOS ? AosMaxDamage : OldMaxDamage : _maxDamage);
         set
         {
             _maxDamage = value;
@@ -833,6 +836,20 @@ public abstract partial class BaseWeapon
 
     public virtual TimeSpan OnSwing(Mobile attacker, Mobile defender, double damageBonus = 1.0)
     {
+        if (attacker is Succubus)
+        {
+            return TimeSpan.FromSeconds(1);
+        }
+
+        if (ClassCombatHooks.ActionAllowed?.Invoke(attacker) == false) { return TimeSpan.FromMilliseconds(100); }
+        if (attacker is BaseCreature creature && ClassCombatHooks.CreatureRecoveryRemaining?.Invoke(creature) is > 0 and var recovery)
+        {
+            return TimeSpan.FromMilliseconds(recovery);
+        }
+        if (ClassCombatHooks.CreatureSwing?.Invoke(attacker, defender) is { } creatureCycle)
+        {
+            return creatureCycle;
+        }
         var canSwing = true;
 
         if (Core.AOS)
@@ -919,6 +936,7 @@ public abstract partial class BaseWeapon
 
     public int GetDurabilityBonus()
     {
+        if (ClassGearHooks.NativeDurabilityBonus?.Invoke(this) is { } replacement) { return replacement; }
         if (!Core.UOR)
         {
             return (int)_durabilityLevel * 5 + ((int)_quality - 1) * 10;
@@ -977,6 +995,11 @@ public abstract partial class BaseWeapon
 
     public override bool CheckConflictingLayer(Mobile m, Item item, Layer layer)
     {
+        if (ClassGearHooks.ConflictingLayer?.Invoke(m, this, item) is { } conflict)
+        {
+            return conflict;
+        }
+
         if (base.CheckConflictingLayer(m, item, layer))
         {
             return true;
@@ -1004,6 +1027,11 @@ public abstract partial class BaseWeapon
 
     public override bool CanEquip(Mobile from)
     {
+        if (ClassGearHooks.CanEquip?.Invoke(this, from) == false)
+        {
+            return false;
+        }
+
         if (!from.Player || from.AccessLevel >= AccessLevel.GameMaster)
         {
             return from.CanBeginAction<BaseWeapon>() && base.CanEquip(from);
@@ -1014,7 +1042,7 @@ public abstract partial class BaseWeapon
             return false;
         }
 
-        if (!CheckRace(from))
+        if (ClassGearHooks.IgnoreAppearanceRestrictions?.Invoke(this) != true && !CheckRace(from))
         {
             return false;
         }
@@ -1093,6 +1121,7 @@ public abstract partial class BaseWeapon
     public override void OnAdded(IEntity parent)
     {
         base.OnAdded(parent);
+        InvalidateProperties();
 
         if (parent is Mobile from)
         {
@@ -1108,6 +1137,7 @@ public abstract partial class BaseWeapon
 
     public override void OnRemoved(IEntity parent)
     {
+        InvalidateProperties();
         if (parent is not Mobile m)
         {
             return;
@@ -1207,6 +1237,15 @@ public abstract partial class BaseWeapon
 
     public virtual bool CheckHit(Mobile attacker, Mobile defender)
     {
+        if (ClassCombatHooks.ClassHitCheck?.Invoke(attacker, defender) is { } classHit)
+        {
+            return classHit;
+        }
+        if (defender is PlayerMobile player && ClassCombatHooks.DefenseSuppressed?.Invoke(player) == true)
+        {
+            return true;
+        }
+
         var atkWeapon = attacker.Weapon as BaseWeapon;
         var defWeapon = defender.Weapon as BaseWeapon;
 
@@ -1485,12 +1524,14 @@ public abstract partial class BaseWeapon
             delayInSeconds = 15000.0 / v;
         }
 
-        return TimeSpan.FromSeconds(delayInSeconds);
+        var delay = TimeSpan.FromSeconds(delayInSeconds);
+        return ClassGearHooks.AttackDelay?.Invoke(m, delay) ?? delay;
     }
 
     public static bool CheckParry(Mobile defender)
     {
-        if (defender == null)
+        if (defender == null || defender is PlayerMobile player
+            && ClassCombatHooks.DefenseSuppressed?.Invoke(player) == true)
         {
             return false;
         }
@@ -1729,6 +1770,54 @@ public abstract partial class BaseWeapon
         };
     }
 
+    public void WearOnHit(Mobile attacker, Mobile defender)
+    {
+        if (ClassGearHooks.WearAllowed?.Invoke(this) == false)
+        {
+            return;
+        }
+        if (ClassGearHooks.KeepBroken?.Invoke(this) == true && _hitPoints <= 0)
+        {
+            return;
+        }
+            var isAcidMonster =
+                _maxHitPoints > 0 && MaxRange <= 1 && Attributes.SpellChanneling == 0 &&
+                defender is Slime or AcidElemental;
+
+            // Stratics says 50% chance, seems more like 4%..
+            if (isAcidMonster || Utility.Random(25) == 0)
+            {
+                if (isAcidMonster)
+                {
+                    attacker.LocalOverheadMessage(MessageType.Regular, 0x3B2, 500263); // *Acid blood scars your weapon!*
+                }
+
+                if (Core.AOS && WeaponAttributes.SelfRepair > Utility.Random(10))
+                {
+                    HitPoints += 2;
+                }
+                else if (_hitPoints > 0)
+                {
+                    --HitPoints;
+                }
+                else if (_maxHitPoints > 1)
+                {
+                    --MaxHitPoints;
+
+                    if (Parent is Mobile mobile)
+                    {
+                        // Your equipment is severely damaged.
+                        mobile.LocalOverheadMessage(MessageType.Regular, 0x3B2, 1061121);
+                    }
+                }
+                else
+                {
+                    Delete();
+                }
+            }
+
+    }
+
     public virtual void OnHit(Mobile attacker, Mobile defender, double damageBonus = 1.0)
     {
         if (MirrorImage.HasClone(defender) && defender.Skills.Ninjitsu.Value / 150.0 > Utility.RandomDouble())
@@ -1755,6 +1844,7 @@ public abstract partial class BaseWeapon
         }
 
         PlaySwingAnimation(attacker);
+        using var attemptedMelee = ClassCombatHooks.MeleeAttempt?.Invoke(attacker, defender, this is BaseRanged);
         PlayHurtAnimation(defender);
 
         attacker.PlaySound(GetHitAttackSound(attacker, defender));
@@ -2003,7 +2093,8 @@ public abstract partial class BaseWeapon
             chaos,
             direct,
             false,
-            this is BaseRanged
+            this is BaseRanged,
+            weaponDamage: true
         );
 
         if (damageGiven > 0)
@@ -2061,41 +2152,7 @@ public abstract partial class BaseWeapon
                 }
             }
 
-            var isAcidMonster =
-                _maxHitPoints > 0 && MaxRange <= 1 && Attributes.SpellChanneling == 0 &&
-                defender is Slime or AcidElemental;
-
-            // Stratics says 50% chance, seems more like 4%..
-            if (isAcidMonster || Utility.Random(25) == 0)
-            {
-                if (isAcidMonster)
-                {
-                    attacker.LocalOverheadMessage(MessageType.Regular, 0x3B2, 500263); // *Acid blood scars your weapon!*
-                }
-
-                if (Core.AOS && WeaponAttributes.SelfRepair > Utility.Random(10))
-                {
-                    HitPoints += 2;
-                }
-                else if (_hitPoints > 0)
-                {
-                    --HitPoints;
-                }
-                else if (_maxHitPoints > 1)
-                {
-                    --MaxHitPoints;
-
-                    if (Parent is Mobile mobile)
-                    {
-                        // Your equipment is severely damaged.
-                        mobile.LocalOverheadMessage(MessageType.Regular, 0x3B2, 1061121);
-                    }
-                }
-                else
-                {
-                    Delete();
-                }
-            }
+            WearOnHit(attacker, defender);
 
             if (attacker is VampireBatFamiliar bc)
             {
@@ -2412,6 +2469,7 @@ public abstract partial class BaseWeapon
 
     public virtual void OnMiss(Mobile attacker, Mobile defender)
     {
+        using var attemptedMelee = ClassCombatHooks.MeleeAttempt?.Invoke(attacker, defender, this is BaseRanged);
         PlaySwingAnimation(attacker);
         attacker.PlaySound(GetMissAttackSound(attacker, defender));
         defender.PlaySound(GetMissDefendSound(attacker, defender));
@@ -2586,8 +2644,14 @@ public abstract partial class BaseWeapon
         return damage + damage * totalBonus;
     }
 
-    public virtual int ComputeDamageAOS(Mobile attacker, Mobile defender) =>
-        (int)ScaleDamageAOS(attacker, GetBaseDamage(attacker), true);
+    public virtual int ComputeDamageAOS(Mobile attacker, Mobile defender)
+    {
+        var basis = GetBaseDamage(attacker);
+        // Mapped class NPCs already supply a D2 damage range. Their content
+        // adapter owns combat modifiers; ordinary native damage stays intact.
+        return attacker is BaseCreature creature && ClassCombatHooks.SourceWeaponDamage?.Invoke(creature) == true
+            ? (int)basis : (int)ScaleDamageAOS(attacker, basis, true);
+    }
 
     public virtual double ScaleDamageOld(Mobile attacker, double damage, bool checkSkills)
     {
@@ -2909,7 +2973,13 @@ public abstract partial class BaseWeapon
 
     public override void GetProperties(IPropertyList list)
     {
+        if (ClassGearHooks.Properties?.Invoke(this, list) == true)
+        {
+            return;
+        }
+
         base.GetProperties(list);
+
 
         if (_crafter != null)
         {
@@ -3055,13 +3125,16 @@ public abstract partial class BaseWeapon
 
         list.Add(1061168, $"{MinDamage}\t{MaxDamage}"); // weapon damage ~1_val~ - ~2_val~
 
-        if (Core.ML)
+        if (ClassCombatHooks.WeaponSpeedProperties?.Invoke(this, list) != true)
         {
-            list.Add(1061167, $"{Speed}s"); // weapon speed ~1_val~
-        }
-        else
-        {
-            list.Add(1061167, $"{Speed}");
+            if (Core.ML)
+            {
+                list.Add(1061167, $"{Speed}s"); // weapon speed ~1_val~
+            }
+            else
+            {
+                list.Add(1061167, $"{Speed}");
+            }
         }
 
         if (MaxRange > 1)
@@ -3121,10 +3194,21 @@ public abstract partial class BaseWeapon
         {
             list.Add(1060639, $"{_hitPoints}\t{_maxHitPoints}"); // durability ~1_val~ / ~2_val~
         }
+
+        AddNativeWeaponProperties(list);
+    }
+
+    protected virtual void AddNativeWeaponProperties(IPropertyList list)
+    {
     }
 
     public override void OnSingleClick(Mobile from)
     {
+        if (ClassGearHooks.Unidentified?.Invoke(this) == true)
+        {
+            LabelTo(from, "Unidentified equipment");
+            return;
+        }
         if (!Core.UOTD)
         {
             OnSingleClickPreUOTD(from);

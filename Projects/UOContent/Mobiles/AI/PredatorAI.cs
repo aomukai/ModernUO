@@ -14,7 +14,7 @@ public class PredatorAI : BaseAI
 
             Action = ActionType.Combat;
         }
-        else if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, true, false, true))
+        else if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, true, false, true))
         {
             DebugSay("There is something near, I go away");
 
@@ -43,7 +43,7 @@ public class PredatorAI : BaseAI
 
         if (!WalkMobileRange(combatant, 1, Mobile.RangeFight, Mobile.RangeFight))
         {
-            if (Mobile.GetDistanceToSqrt(combatant) > Mobile.RangePerception + 1)
+            if (Mobile.GetDistanceToSqrt(combatant) > Mobile.CombatPerception + 1)
             {
                 this.DebugSayFormatted($"I cannot find {combatant.Name}");
 
@@ -68,9 +68,9 @@ public class PredatorAI : BaseAI
         {
             Action = ActionType.Combat;
         }
-        else if (AcquireFocusMob(Mobile.RangePerception * 2, FightMode.Closest, true, false, true))
+        else if (AcquireFocusMob(Mobile.ChaseLeashRange, FightMode.Closest, true, false, true))
         {
-            if (WalkMobileRange(Mobile.FocusMob, 1, Mobile.RangePerception, Mobile.RangePerception * 2))
+            if (WalkMobileRange(Mobile.FocusMob, 1, Mobile.CombatPerception, Mobile.ChaseLeashRange))
             {
                 DebugSay("Well, here I am safe");
 

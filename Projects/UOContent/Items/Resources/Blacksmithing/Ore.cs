@@ -8,6 +8,11 @@ namespace Server.Items;
 [SerializationGenerator(2, false)]
 public abstract partial class BaseOre : Item
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? base.DefaultWeight;
+
     public BaseOre(CraftResource resource, int amount = 1) : base(RandomSize())
     {
         Stackable = true;
@@ -194,6 +199,11 @@ public abstract partial class BaseOre : Item
                     return;
                 }
 
+                if (MaterialProcessHooks.Smelt?.Invoke(from, m_Ore, targeted, minSkill, maxSkill) == true)
+                {
+                    return;
+                }
+
                 if (from.CheckTargetSkill(SkillName.Mining, targeted, minSkill, maxSkill))
                 {
                     var toConsume = m_Ore.Amount;
@@ -259,6 +269,11 @@ public abstract partial class BaseOre : Item
 
         private void OnTargetOre(Mobile from, BaseOre ore)
         {
+            if (MaterialProcessHooks.Combine?.Invoke(from, m_Ore, ore) == true)
+            {
+                return;
+            }
+
             if (!ore.Movable)
             {
                 return;

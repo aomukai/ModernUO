@@ -126,7 +126,8 @@ namespace Server.Mobiles
 
         public override void OnDamagedBySpell(Mobile caster, int damage)
         {
-            if (Map != null && caster != this && Utility.RandomDouble() < 0.25)
+            if (Map != null && caster != this && Utility.RandomDouble() < 0.25
+                && ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false)
             {
                 var spawn = new PlagueSpawn(this)
                 {
@@ -144,7 +145,8 @@ namespace Server.Mobiles
 
         public override void OnGotMeleeAttack(Mobile attacker, int damage)
         {
-            if (Map != null && attacker != this && Utility.RandomDouble() < 0.25)
+            if (Map != null && attacker != this && Utility.RandomDouble() < 0.25
+                && ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false)
             {
                 var spawn = new PlagueSpawn(this)
                 {

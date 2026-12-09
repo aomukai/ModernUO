@@ -264,7 +264,7 @@ namespace Server.Mobiles
                 var isFriendly = m is Savage or SavageRider or SavageShaman or SavageRidgeback;
                 var shouldApply = rnd switch
                 {
-                    0 => CanDoGreaterHeal(m, isFriendly),
+                    0 => ClassCombatHooks.CreatureSupportAllowed?.Invoke(this) != false && CanDoGreaterHeal(m, isFriendly),
                     1 => CanDoLightning(m, isFriendly),
                     2 => CanDoPoison(m, isFriendly),
                 };

@@ -204,6 +204,12 @@ public class Skill
 
     public int CapFixedPoint
     {
+        get => Math.Min(ushort.MaxValue, m_Cap + (Owner.Owner?.GetRacialSkillCapBonus(SkillName) ?? 0));
+        set => BaseCapFixedPoint = value;
+    }
+
+    public int BaseCapFixedPoint
+    {
         get => m_Cap;
         set
         {
@@ -221,8 +227,8 @@ public class Skill
     [CommandProperty(AccessLevel.Counselor, AccessLevel.GameMaster)]
     public double Cap
     {
-        get => m_Cap / 10.0;
-        set => CapFixedPoint = (int)(value * 10.0);
+        get => CapFixedPoint / 10.0;
+        set => BaseCapFixedPoint = (int)(value * 10.0);
     }
 
     public int Fixed => (int)(Value * 10);
@@ -507,7 +513,7 @@ public class Skills
                         {
                             var sk = new Skill(this, info[i], reader);
 
-                            if (sk.BaseFixedPoint != 0 || sk.CapFixedPoint != 1000 || sk.Lock != SkillLock.Up)
+                            if (sk.BaseFixedPoint != 0 || sk.BaseCapFixedPoint != 1000 || sk.Lock != SkillLock.Up)
                             {
                                 m_Skills[i] = sk;
                                 Total += sk.BaseFixedPoint;

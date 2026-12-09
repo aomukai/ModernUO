@@ -460,8 +460,23 @@ namespace Server.Spells
             }
         }
 
+        private bool SupportAllowed() =>
+            Caster is not BaseCreature creature || ClassCombatHooks.CreatureSupportAllowed?.Invoke(creature) != false
+            || this is not (First.HealSpell or Fourth.GreaterHealSpell or Eighth.ResurrectionSpell
+                or Chivalry.CloseWoundsSpell or Chivalry.NobleSacrificeSpell or Confidence
+                or Mysticism.CleansingWindsSpell or GiftOfRenewalSpell or GiftOfLifeSpell
+                or AnimateDeadSpell or SummonFamiliarSpell or VengefulSpiritSpell or Mysticism.AnimatedWeaponSpell
+                or Fifth.BladeSpiritsSpell or Fifth.SummonCreatureSpell or Eighth.EnergyVortexSpell or Eighth.SummonDaemonSpell
+                or Eighth.AirElementalSpell or Eighth.EarthElementalSpell or Eighth.FireElementalSpell or Eighth.WaterElementalSpell
+                or NatureFurySpell or SummonFeySpell or SummonFiendSpell);
+
         public bool Cast()
         {
+            if (!SupportAllowed())
+            {
+                return false;
+            }
+
             StartCastTime = Core.TickCount;
 
             if (Core.AOS && Caster.Spell is Spell spell && spell.State == SpellState.Sequencing)
@@ -469,7 +484,7 @@ namespace Server.Spells
                 spell.Disturb(DisturbType.NewCast);
             }
 
-            if (!Caster.CheckAlive())
+            if (ClassCombatHooks.ActionAllowed?.Invoke(Caster) == false || !Caster.CheckAlive())
             {
                 return false;
             }
@@ -632,6 +647,11 @@ namespace Server.Spells
 
         public virtual int ScaleMana(int mana)
         {
+            if (Caster is BaseCreature)
+            {
+                return 0;
+            }
+
             var scalar = 1.0;
 
             if (!MindRotSpell.GetMindRotScalar(Caster, ref scalar))
@@ -731,13 +751,12 @@ namespace Server.Spells
             return Utility.Max(CastDelayBase + fcDelay, CastDelayMinimum);
         }
 
-        public virtual int ComputeKarmaAward() => 0;
-
         public virtual bool CheckSequence()
         {
             var mana = ScaleMana(GetMana());
 
-            if (Caster.Deleted || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
+            if (!SupportAllowed() || ClassCombatHooks.ActionAllowed?.Invoke(Caster) == false || Caster.Deleted
+                || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
             {
                 DoFizzle();
             }
@@ -795,13 +814,6 @@ namespace Server.Spells
                 else if (ClearHandsOnCast)
                 {
                     Caster.ClearHands();
-                }
-
-                var karma = ComputeKarmaAward();
-
-                if (karma != 0)
-                {
-                    Titles.AwardKarma(Caster, karma, true);
                 }
 
                 if (TransformationSpellHelper.UnderTransformation(Caster, typeof(VampiricEmbraceSpell)))

@@ -80,7 +80,6 @@ public class ExorcismSpell : NecromancerSpell
         return base.CheckCast();
     }
 
-    public override int ComputeKarmaAward() => 0;
 
     public override void OnCast()
     {

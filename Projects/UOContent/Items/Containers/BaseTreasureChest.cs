@@ -100,6 +100,11 @@ public partial class BaseTreasureChest : LockableContainer
     private void StartResetTimer()
     {
         _resetTimer.Cancel();
+        if (IsWorldLootChest)
+        {
+            return;
+        }
+
 
         var randomDuration = Utility.RandomMinMax(_minSpawnTime.Ticks, _maxSpawnTime.Ticks);
         Timer.StartTimer(TimeSpan.FromTicks(randomDuration), Reset, out _resetTimer);
@@ -134,6 +139,11 @@ public partial class BaseTreasureChest : LockableContainer
     public void Reset()
     {
         _resetTimer.Cancel();
+        if (IsWorldLootChest)
+        {
+            return;
+        }
+
         Locked = true;
         ClearContents();
         GenerateTreasure();

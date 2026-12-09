@@ -113,7 +113,7 @@ public partial class TreasureChestLevel4 : LockableContainer
         // Crystal ball (not implemented)
     }
 
-    public override bool Decays => true;
+    public override bool Decays => !IsWorldLootChest;
 
     public override bool IsDecoContainer => false;
 

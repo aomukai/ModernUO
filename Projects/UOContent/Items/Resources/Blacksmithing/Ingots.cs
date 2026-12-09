@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 
 namespace Server.Items;
@@ -5,6 +6,9 @@ namespace Server.Items;
 [SerializationGenerator(2, false)]
 public abstract partial class BaseIngot : Item, ICommodity
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     public BaseIngot(CraftResource resource, int amount = 1) : base(0x1BF2)
     {
         Stackable = true;
@@ -14,7 +18,7 @@ public abstract partial class BaseIngot : Item, ICommodity
         _resource = resource;
     }
 
-    public override double DefaultWeight => 0.1;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 0.1;
 
     [SerializableField(0, fieldChanged: nameof(OnResourceChanged))]
     [SerializedCommandProperty(AccessLevel.GameMaster)]

@@ -102,8 +102,10 @@ public abstract partial class BaseHealer : BaseVendor
             return;
         }
 
-        m.SendGump(new ResurrectGump(m, ResurrectMessage.Healer), true);
+        m.SendGump(CreateFreeResurrectionGump(m), true);
     }
+
+    protected virtual ResurrectGump CreateFreeResurrectionGump(Mobile ghost) => new(ghost, ResurrectMessage.Healer);
 
     public virtual void OfferHeal(PlayerMobile m)
     {

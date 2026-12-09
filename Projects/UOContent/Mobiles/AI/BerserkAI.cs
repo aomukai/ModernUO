@@ -10,7 +10,7 @@ public class BerserkAI : BaseAI
     {
         DebugSay("I have no combatant");
 
-        if (AcquireFocusMob(Mobile.RangePerception, FightMode.Closest, false, true, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, FightMode.Closest, false, true, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 
@@ -42,7 +42,7 @@ public class BerserkAI : BaseAI
         {
             this.DebugSayFormatted($"I am still not in range of {combatant.Name}");
 
-            if ((int)Mobile.GetDistanceToSqrt(combatant) > Mobile.RangePerception + 1)
+            if ((int)Mobile.GetDistanceToSqrt(combatant) > Mobile.CombatPerception + 1)
             {
                 this.DebugSayFormatted($"I have lost {combatant.Name}");
 
@@ -65,7 +65,7 @@ public class BerserkAI : BaseAI
 
     public override bool DoActionGuard()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, true, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, true, true))
         {
             this.DebugSayFormatted($"I have detected {Mobile.FocusMob.Name}, attacking");
 

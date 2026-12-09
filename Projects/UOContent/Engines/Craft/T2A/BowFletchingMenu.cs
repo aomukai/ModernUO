@@ -25,7 +25,7 @@ public class BowFletchingMenu : ItemListMenu
     private readonly BaseTool _tool;
 
     public BowFletchingMenu(Mobile from, BaseTool tool)
-        : base("What would you like to make?", BuildFilteredEntries(from))
+        : base("What would you like to make?", BuildFilteredEntries(from), WorkshopMenuId)
     {
         _tool = tool;
     }

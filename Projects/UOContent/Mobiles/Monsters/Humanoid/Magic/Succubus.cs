@@ -1,4 +1,7 @@
 using ModernUO.Serialization;
+using Sanctuary;
+using Server.Spells;
+using Server.Spells.Sixth;
 
 namespace Server.Mobiles
 {
@@ -53,7 +56,34 @@ namespace Server.Mobiles
             AddLoot(LootPack.MedScrolls, 2);
         }
 
-        private static MonsterAbility[] _abilities = { MonsterAbilities.DrainLifeAreaAttack };
-        public override MonsterAbility[] GetMonsterAbilities() => _abilities;
+        protected override BaseAI ForcedAI => new SuccubusMageAI(this);
+
+        private sealed class SuccubusMageAI : MageAI
+        {
+            public SuccubusMageAI(Succubus caster) : base(caster)
+            {
+                caster.RangeFight = 6;
+            }
+
+            public override Spell ChooseSpell(Mobile target) => new SuccubusFlareSpell(Mobile, Utility.RandomBool());
+        }
+
+        private sealed class SuccubusFlareSpell(Mobile caster, bool cold) : EnergyBoltSpell(caster)
+        {
+            protected override int ReleaseSound => SpellEffectSounds.FlareRelease;
+
+            public override void OnBeginCast()
+            {
+                base.OnBeginCast();
+                Caster.Animate(12, 7, 1, true, false, 0);
+            }
+
+            protected override void SendProjectile(Mobile source, Mobile target) =>
+                Effects.SendMovingEffect(source, target, cold ? FlareGraphics.BlueFlight : FlareGraphics.RedFlight,
+                    7, 0, explodes: true);
+
+            protected override void DealDamage(Mobile target, double damage) =>
+                SpellHelper.Damage(this, target, damage, 0, cold ? 0 : 100, cold ? 100 : 0, 0, 0);
+        }
     }
 }

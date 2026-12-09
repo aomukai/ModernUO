@@ -1,5 +1,6 @@
 using ModernUO.Serialization;
 using Server.Engines.CannedEvil;
+using Server.Mobiles;
 using Server.Regions;
 using Server.Systems.FeatureFlags;
 using Server.Targeting;
@@ -34,6 +35,9 @@ public abstract partial class BaseBoatDeed : Item
 
     public override void OnDoubleClick(Mobile from)
     {
+        if (ClassMapHooks.BoatOperationAllowed?.Invoke(from) == false)
+            return;
+
         if (!IsChildOf(from.Backpack))
         {
             from.SendLocalizedMessage(1042001); // That must be in your pack for you to use it.
@@ -59,6 +63,9 @@ public abstract partial class BaseBoatDeed : Item
 
     public void OnPlacement(Mobile from, Point3D p)
     {
+        if (ClassMapHooks.BoatOperationAllowed?.Invoke(from) == false)
+            return;
+
         if (Deleted)
         {
             return;

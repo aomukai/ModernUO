@@ -68,7 +68,7 @@ public partial class TreasureChestLevel1 : LockableContainer
         }
     }
 
-    public override bool Decays => true;
+    public override bool Decays => !IsWorldLootChest;
 
     public override bool IsDecoContainer => false;
 

@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 using Server.Targeting;
 
@@ -85,6 +86,7 @@ public partial class Cotton : Item, IDyable
             }
             else
             {
+                if (MaterialProcessHooks.Spin?.Invoke(from, m_Cotton, wheel) == true) { return; }
                 m_Cotton.Consume();
                 wheel.BeginSpin(m_Cotton.OnSpun, from, m_Cotton.Hue);
             }

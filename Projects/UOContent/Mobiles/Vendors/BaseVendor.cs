@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using System;
 using System.Collections.Generic;
 using ModernUO.Serialization;
@@ -219,6 +220,8 @@ namespace Server.Mobiles
                 return false;
             }
 
+            if (ClassEconomyHooks.BuyItems?.Invoke(this, buyer, list) is bool handled) { return handled; }
+
             UpdateBuyInfo();
 
             var info = GetSellInfo();
@@ -251,7 +254,8 @@ namespace Server.Mobiles
                             return false;
                         }
                     }
-                    else if (item != BuyPack && item.IsChildOf(BuyPack))
+                    else if (item != BuyPack && item.IsChildOf(BuyPack)
+                        && MaterialProcessHooks.ResaleAllowed?.Invoke(item) != false && ClassEconomyHooks.ResaleAllowed?.Invoke(item) != false)
                     {
                         if (amount > item.Amount)
                         {
@@ -308,29 +312,12 @@ namespace Server.Mobiles
 
             var bought = buyer.AccessLevel >= AccessLevel.GameMaster;
 
-            var cont = buyer.Backpack;
-            if (!bought && cont != null)
+            if (!bought)
             {
-                if (cont.ConsumeTotal(typeof(Gold), totalCost))
-                {
-                    bought = true;
-                }
-                else if (totalCost < 2000)
+                bought = Banker.PayPurchase(buyer, totalCost, out fromBank);
+                if (!bought)
                 {
                     SayTo(buyer, 500192); // Begging thy pardon, but thou canst not afford that.
-                }
-            }
-
-            if (!bought && totalCost >= 2000)
-            {
-                if (Banker.Withdraw(buyer, totalCost))
-                {
-                    bought = true;
-                    fromBank = true;
-                }
-                else
-                {
-                    SayTo(buyer, 500191); // Begging thy pardon, but thy bank account lacks these funds.
                 }
             }
 
@@ -341,7 +328,7 @@ namespace Server.Mobiles
 
             buyer.PlaySound(0x32);
 
-            cont = buyer.Backpack ?? buyer.BankBox;
+            var cont = buyer.Backpack ?? buyer.BankBox;
 
             foreach (var buy in validBuy)
             {
@@ -483,6 +470,8 @@ namespace Server.Mobiles
                 return false;
             }
 
+            if (ClassEconomyHooks.SellItems?.Invoke(this, seller, list) is bool handled) { return handled; }
+
             seller.PlaySound(0x32);
 
             var info = GetSellInfo();
@@ -493,7 +482,7 @@ namespace Server.Mobiles
 
             foreach (var resp in list)
             {
-                if (resp.Item.RootParent != seller || resp.Amount <= 0 || !resp.Item.IsStandardLoot() ||
+                if (resp.Item.RootParent != seller || resp.Amount <= 0 || !(ClassEconomyHooks.SellAllowed?.Invoke(resp.Item) ?? resp.Item.IsStandardLoot()) ||
                     !resp.Item.Movable || resp.Item is Container container && container.Items.Count != 0)
                 {
                     continue;
@@ -522,7 +511,7 @@ namespace Server.Mobiles
 
             foreach (var resp in list)
             {
-                if (resp.Item.RootParent != seller || resp.Amount <= 0 || !resp.Item.IsStandardLoot() ||
+                if (resp.Item.RootParent != seller || resp.Amount <= 0 || !(ClassEconomyHooks.SellAllowed?.Invoke(resp.Item) ?? resp.Item.IsStandardLoot()) ||
                     !resp.Item.Movable || resp.Item is Container container && container.Items.Count != 0)
                 {
                     continue;
@@ -535,6 +524,8 @@ namespace Server.Mobiles
                         continue;
                     }
 
+                    var price = GetSellPriceFor(resp.Item, ssi);
+                    if (price <= 0) { break; }
                     var amount = resp.Amount;
 
                     if (amount > resp.Item.Amount)
@@ -542,7 +533,7 @@ namespace Server.Mobiles
                         amount = resp.Item.Amount;
                     }
 
-                    if (ssi.IsResellable(resp.Item))
+                    if (ssi.IsResellable(resp.Item) && ClassEconomyHooks.ResaleAllowed?.Invoke(resp.Item) != false)
                     {
                         var found = false;
 
@@ -581,7 +572,7 @@ namespace Server.Mobiles
                         }
                     }
 
-                    GiveGold += ssi.GetSellPriceFor(resp.Item) * amount;
+                    GiveGold += price * amount;
                     break;
                 }
             }
@@ -920,6 +911,9 @@ namespace Server.Mobiles
 
             UpdateBuyInfo();
 
+            ClassEconomyHooks.PurchaseOpened?.Invoke(this, from);
+            ClassMercenaryHooks.TradeOpened?.Invoke(this, from);
+
             var buyInfo = GetBuyInfo();
             var sellInfo = GetSellInfo();
 
@@ -949,7 +943,7 @@ namespace Server.Mobiles
                         buyItem.Name,
                         cont.Serial,
                         disp?.Serial ?? _COFFEE,
-                        buyItem.Price,
+                        ClassEconomyHooks.PurchasePrice?.Invoke(this, from, buyItem.Price) ?? buyItem.Price,
                         buyItem.Amount,
                         buyItem.ItemID,
                         buyItem.Hue
@@ -967,6 +961,7 @@ namespace Server.Mobiles
             for (var i = 0; i < playerItems.Count; ++i)
             {
                 var item = playerItems[i];
+                if (MaterialProcessHooks.ResaleAllowed?.Invoke(item) == false || ClassEconomyHooks.ResaleAllowed?.Invoke(item) == false) { continue; }
 
                 var price = 0;
                 string name = null;
@@ -988,6 +983,7 @@ namespace Server.Mobiles
                 }
             }
 
+            var tabbedShop = ClassEconomyHooks.ShopListOpened?.Invoke(this, from, true) == true;
             if (list.Count <= 0)
             {
                 return;
@@ -1014,7 +1010,10 @@ namespace Server.Mobiles
                 from.NetState?.Send(opls.Dequeue().Buffer);
             }
 
-            SayTo(from, 500186); // Greetings.  Have a look around.
+            if (!tabbedShop)
+            {
+                SayTo(from, 500186); // Greetings. Have a look around.
+            }
         }
 
         public virtual void SendPacksTo(Mobile from)
@@ -1039,6 +1038,12 @@ namespace Server.Mobiles
             from.NetState.SendEquipUpdate(pack);
         }
 
+        public static int GetSellPriceFor(Item item, IShopSellInfo info)
+        {
+            var price = info.GetSellPriceFor(item);
+            return ClassEconomyHooks.SellPrice?.Invoke(item, price) ?? price;
+        }
+
         public virtual void VendorSell(Mobile from)
         {
             if (!IsActiveBuyer || !from.CheckAlive())
@@ -1057,6 +1062,8 @@ namespace Server.Mobiles
                 Say(501522); // I shall not treat with scum like thee!
                 return;
             }
+
+            ClassMercenaryHooks.TradeOpened?.Invoke(this, from);
 
             var pack = from.Backpack;
 
@@ -1083,20 +1090,22 @@ namespace Server.Mobiles
                         continue;
                     }
 
-                    if (item.IsStandardLoot() && item.Movable && ssi.IsSellable(item))
+                    if ((ClassEconomyHooks.SellAllowed?.Invoke(item) ?? item.IsStandardLoot()) && item.Movable && ssi.IsSellable(item))
                     {
-                        set.Add(new SellItemState(item, ssi.GetSellPriceFor(item), ssi.GetNameFor(item)));
+                        set.Add(new SellItemState(item, GetSellPriceFor(item, ssi), ssi.GetNameFor(item)));
                     }
                 }
             }
 
+            var tabbedShop = ClassEconomyHooks.ShopListOpened?.Invoke(this, from, false) == true;
             if (set.Count > 0)
             {
                 SendPacksTo(from);
 
                 from.NetState.SendVendorSellList(Serial, set);
+                foreach (var state in set) { from.NetState.Send(state.Item.PropertyList.Buffer); }
             }
-            else
+            else if (!tabbedShop)
             {
                 Say(true, "You have nothing I would be interested in.");
             }
@@ -1255,7 +1264,7 @@ namespace Server.Mobiles
 
             bii.Amount -= amount;
 
-            var o = bii.GetEntity();
+            var o = ItemOrigins.Create(ItemOrigin.Vendor, bii.GetEntity);
 
             if (o is Item item)
             {
@@ -1279,7 +1288,7 @@ namespace Server.Mobiles
 
                     for (var i = 1; i < amount; i++)
                     {
-                        if (bii.GetEntity() is Item newItem)
+                        if (ItemOrigins.Create(ItemOrigin.Vendor, bii.GetEntity) is Item newItem)
                         {
                             newItem.Amount = 1;
 
@@ -1362,6 +1371,7 @@ namespace Server.Mobiles
 
         public override void AddCustomContextEntries(Mobile from, ref PooledRefList<ContextMenuEntry> list)
         {
+            ClassEconomyHooks.ServiceEntries?.Invoke(this, from, ref list);
             if (from.Alive && IsActiveVendor)
             {
                 if (ContentFeatureFlags.BulkOrders && SupportsBulkOrders(from))
@@ -1383,9 +1393,13 @@ namespace Server.Mobiles
             base.AddCustomContextEntries(from, ref list);
         }
 
-        public virtual IShopSellInfo[] GetSellInfo() => _sellInfo.ToArray();
+        public virtual IShopSellInfo[] GetSellInfo()
+        {
+            var native = _sellInfo.ToArray();
+            return ClassEconomyHooks.SellInfo?.Invoke(this, native) ?? native;
+        }
 
-        public virtual IBuyItemInfo[] GetBuyInfo() => _buyInfo.ToArray();
+        public virtual IBuyItemInfo[] GetBuyInfo() => ClassEconomyHooks.Stock?.Invoke(this) ?? _buyInfo.ToArray();
 
         public virtual int GetPriceScalar() => 100 + Town.FromRegion(Region)?.Tax ?? 0;
 

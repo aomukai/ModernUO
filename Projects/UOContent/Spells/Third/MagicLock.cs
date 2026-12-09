@@ -23,7 +23,7 @@ namespace Server.Spells.Third
 
         public void Target(Item item)
         {
-            if (item is not LockableContainer cont)
+            if (item is not LockableContainer cont || cont.IsWorldLootChest)
             {
                 Caster.SendLocalizedMessage(501762); // Target must be an unlocked chest.
             }

@@ -83,19 +83,13 @@ public class MageAI : BaseAI
 
     public override bool DoActionWander()
     {
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I am going to attack {Mobile.FocusMob.Name}");
 
             Mobile.Combatant = Mobile.FocusMob;
             Action = ActionType.Combat;
             _nextCastTime = Core.TickCount;
-        }
-        else if (SmartAI && Mobile.Mana < Mobile.ManaMax && !Mobile.Meditating)
-        {
-            DebugSay("I am going to meditate");
-
-            Mobile.UseSkill(SkillName.Meditation);
         }
         else
         {
@@ -125,7 +119,8 @@ public class MageAI : BaseAI
         }
 
         // Summoned creatures never heal themselves.
-        if (Mobile.Summoned || Mobile.Controlled && Core.TickCount - _nextHealTime < 0)
+        if (Mobile.Summoned || ClassCombatHooks.CreatureSupportAllowed?.Invoke(Mobile) == false
+            || Mobile.Controlled && Core.TickCount - _nextHealTime < 0)
         {
             return null;
         }
@@ -220,7 +215,7 @@ public class MageAI : BaseAI
 
             DebugSay("I am stuck, I'm going to try teleporting away");
         }
-        else if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        else if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"My move is blocked, so I am going to attack {Mobile.FocusMob.Name}");
 
@@ -487,31 +482,15 @@ public class MageAI : BaseAI
                         }
                     default: // Set up a combo
                         {
-                            if (Mobile.Mana is > 15 and < 40)
+                            if (Utility.RandomBool() && !c.Paralyzed && !c.Frozen && !c.Poisoned)
                             {
-                                if (c.Paralyzed && !c.Poisoned && !Mobile.Meditating)
-                                {
-                                    DebugSay("I am going to meditate");
-
-                                    Mobile.UseSkill(SkillName.Meditation);
-                                }
-                                else if (!c.Poisoned)
-                                {
-                                    spell = new ParalyzeSpell(Mobile);
-                                }
+                                _combo = 0;
+                                spell = new ParalyzeSpell(Mobile);
                             }
-                            else if (Mobile.Mana > 60)
+                            else
                             {
-                                if (Utility.RandomBool() && !c.Paralyzed && !c.Frozen && !c.Poisoned)
-                                {
-                                    _combo = 0;
-                                    spell = new ParalyzeSpell(Mobile);
-                                }
-                                else
-                                {
-                                    _combo = 1;
-                                    spell = new ExplosionSpell(Mobile);
-                                }
+                                _combo = 1;
+                                spell = new ExplosionSpell(Mobile);
                             }
 
                             break;
@@ -633,7 +612,7 @@ public class MageAI : BaseAI
             // Our combatant is deleted, dead, hidden, or we cannot hurt them
             // Try to find another combatant
 
-            if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+            if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
             {
                 Mobile.Combatant = c = Mobile.FocusMob!;
 
@@ -654,7 +633,7 @@ public class MageAI : BaseAI
         {
             DebugSay("I can't see my target");
 
-            if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+            if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
             {
                 Mobile.Combatant = c = Mobile.FocusMob!;
 
@@ -670,11 +649,11 @@ public class MageAI : BaseAI
             Fists.StunRequest(Mobile);
         }
 
-        if (!Mobile.InRange(c, Mobile.RangePerception))
+        if (!Mobile.InRange(c, Mobile.CombatPerception))
         {
             // They are somewhat far away, can we find something else?
 
-            if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+            if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
             {
                 Mobile.Combatant = Mobile.FocusMob;
                 Mobile.FocusMob = null;
@@ -824,7 +803,7 @@ public class MageAI : BaseAI
             }
         }
 
-        if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+        if (AcquireFocusMob(Mobile.CombatPerception, Mobile.FightMode, false, false, true))
         {
             this.DebugSayFormatted($"I am going to attack {Mobile.FocusMob.Name}");
 

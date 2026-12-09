@@ -84,7 +84,8 @@ public abstract partial class BaseAI
     {
         var stepDelay = Mobile.CurrentMoveSpeed;
 
-        return Core.AOS && IsFollowingMaster() ? stepDelay : BadlyHurtMoveDelay(Mobile, stepDelay);
+        stepDelay = Core.AOS && IsFollowingMaster() ? stepDelay : BadlyHurtMoveDelay(Mobile, stepDelay);
+        return ClassGearHooks.MovementDelay?.Invoke(Mobile, stepDelay) ?? stepDelay;
     }
 
     // The Running bit only selects the client's per-step interpolation (walk 400ms / run
@@ -125,7 +126,12 @@ public abstract partial class BaseAI
         res is MoveResult.Success or MoveResult.SuccessAutoTurn
         || badStateOk && res == MoveResult.BadState;
 
-    public virtual MoveResult DoMoveImpl(Direction d, bool badStateOk)
+    public virtual MoveResult DoMoveImpl(Direction d, bool badStateOk) => MoveInDirection(d, true);
+
+    // Restricted AI can preserve a movement decision without choosing a path around an obstruction.
+    public MoveResult DoMoveDirect(Direction d) => MoveInDirection(d, false);
+
+    private MoveResult MoveInDirection(Direction d, bool findAlternative)
     {
         if (IsInBadState() || !CanMoveNow(out _))
         {
@@ -160,6 +166,11 @@ public abstract partial class BaseAI
             ConsumeMoveBudget();
 
             return MoveResult.Success;
+        }
+
+        if (!findAlternative)
+        {
+            return Mobile.Pushing ? MoveResult.BadState : MoveResult.Blocked;
         }
 
         if ((mobDirection & Direction.Mask) != (d & Direction.Mask))
@@ -369,6 +380,8 @@ public abstract partial class BaseAI
             return false;
         }
 
+        ClassCombatHooks.MovementGoal?.Invoke(Mobile, target, range);
+
         if (Mobile.InRange(target, range))
         {
             LastApproach = ApproachOutcome.Arrived;
@@ -465,6 +478,12 @@ public abstract partial class BaseAI
         {
             ClearMoveIntent();
             return false;
+        }
+
+        ClassCombatHooks.MovementGoal?.Invoke(Mobile, goal, range);
+        if (range == 0 && ClassCombatHooks.FreeDestination?.Invoke(Mobile, goal) is { } free)
+        {
+            goal = free;
         }
 
         if (Path?.Goal != goal)
@@ -616,6 +635,8 @@ public abstract partial class BaseAI
             ClearMoveIntent();
             return false;
         }
+
+        ClassCombatHooks.MovementGoal?.Invoke(Mobile, m, range);
 
         if (Mobile.InRange(m, range))
         {

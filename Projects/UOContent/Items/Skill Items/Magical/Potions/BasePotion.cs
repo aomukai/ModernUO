@@ -58,6 +58,7 @@ public abstract partial class BasePotion : Item, ICraftable, ICommodity
     public override int LabelNumber => 1041314 + (int)_potionEffect;
 
     public virtual bool RequireFreeHand => true;
+    public virtual bool CanPourIntoKeg => true;
 
     public virtual bool IsThrowablePotion => false;
 

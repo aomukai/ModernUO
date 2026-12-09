@@ -1,3 +1,4 @@
+using System;
 using ModernUO.Serialization;
 using Server.Collections;
 using Server.ContextMenus;
@@ -11,14 +12,10 @@ namespace Server.Items
         public const int ResurrectRange = 2;
         public const int TitheRange = 2;
         public const int LockRange = 2;
+        public static Func<Mobile, Item, bool> ResurrectionOffer { get; set; }
 
         public static void GetContextMenuEntries(Mobile from, Item item, ref PooledRefList<ContextMenuEntry> list)
         {
-            if (Core.UOTD && !Core.AOS && from is PlayerMobile mobile)
-            {
-                list.Add(new LockKarmaEntry(mobile.KarmaLocked));
-            }
-
             list.Add(new ResurrectEntry(from.Alive));
 
             if (Core.AOS)
@@ -40,12 +37,26 @@ namespace Server.Items
             }
             else if (m.Map?.CanFit(m.Location, 16, false, false) == true)
             {
-                m.SendGump(new ResurrectGump(m, ResurrectMessage.VirtueShrine));
+                if (ResurrectionOffer?.Invoke(m, item) != true)
+                {
+                    m.SendGump(new ResurrectGump(m, ResurrectMessage.VirtueShrine));
+                }
             }
             else
             {
                 m.SendLocalizedMessage(502391); // Thou can not be resurrected there!
             }
+        }
+
+        internal static bool Interact(Mobile mobile, Item ankh)
+        {
+            if (mobile.Alive)
+            {
+                return ResurrectionOffer?.Invoke(mobile, ankh) == true;
+            }
+
+            Resurrect(mobile, ankh);
+            return true;
         }
 
         private class ResurrectEntry : ContextMenuEntry
@@ -57,38 +68,6 @@ namespace Server.Items
                 if (target is Item item)
                 {
                     Resurrect(from, item);
-                }
-            }
-        }
-
-        public class LockKarmaEntry : ContextMenuEntry
-        {
-            public LockKarmaEntry(bool karmaLocked) : base(karmaLocked ? 6197 : 6196, LockRange)
-            {
-            }
-
-            public override void OnClick(Mobile from, IEntity target)
-            {
-                if (from is not PlayerMobile pm || target is not Item item)
-                {
-                    return;
-                }
-
-                if (!from.InRange(item.GetWorldLocation(), 2))
-                {
-                    from.SendLocalizedMessage(500446); // That is too far away.
-                }
-
-                pm.KarmaLocked = !pm.KarmaLocked;
-
-                if (pm.KarmaLocked)
-                {
-                    // Your karma has been locked. Your karma can no longer be raised.
-                    pm.SendLocalizedMessage(1060192);
-                }
-                else
-                {
-                    pm.SendLocalizedMessage(1060191); // Your karma has been unlocked. Your karma can be raised again.
                 }
             }
         }
@@ -155,6 +134,8 @@ namespace Server.Items
         {
             Ankhs.Resurrect(m, this);
         }
+
+        public override void OnDoubleClick(Mobile m) => Ankhs.Interact(m, this);
 
         public override void OnLocationChange(Point3D oldLocation)
         {
@@ -249,6 +230,8 @@ namespace Server.Items
             {
                 Ankhs.Resurrect(m, this);
             }
+
+            public override void OnDoubleClick(Mobile m) => Ankhs.Interact(m, this);
         }
     }
 
@@ -302,6 +285,8 @@ namespace Server.Items
         {
             Ankhs.Resurrect(m, this);
         }
+
+        public override void OnDoubleClick(Mobile m) => Ankhs.Interact(m, this);
 
         public override void OnLocationChange(Point3D oldLocation)
         {
@@ -398,6 +383,8 @@ namespace Server.Items
             {
                 Ankhs.Resurrect(m, this);
             }
+
+            public override void OnDoubleClick(Mobile m) => Ankhs.Interact(m, this);
         }
     }
 }

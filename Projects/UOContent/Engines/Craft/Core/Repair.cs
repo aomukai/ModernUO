@@ -10,12 +10,16 @@ namespace Server.Engines.Craft
     {
         public static void Do(Mobile from, CraftSystem craftSystem, BaseTool tool)
         {
+            if (TradeSkillHooks.RepairUsed?.Invoke(from, craftSystem, tool, null) == true) { return; }
+            if (!TradeSkillHooks.Check(from, craftSystem.MainSkill, tool, true)) { return; }
             from.Target = new InternalTarget(craftSystem, tool);
             from.SendLocalizedMessage(1044276); // Target an item to repair.
         }
 
         public static void Do(Mobile from, CraftSystem craftSystem, RepairDeed deed)
         {
+            if (TradeSkillHooks.RepairUsed?.Invoke(from, craftSystem, null, deed) == true) { return; }
+            if (!TradeSkillHooks.Check(from, craftSystem.MainSkill, deed, true)) { return; }
             from.Target = new InternalTarget(craftSystem, deed);
             from.SendLocalizedMessage(1044276); // Target an item to repair.
         }
@@ -150,6 +154,7 @@ namespace Server.Engines.Craft
 
             protected override void OnTarget(Mobile from, object targeted)
             {
+                if (!TradeSkillHooks.Check(from, m_CraftSystem.MainSkill, (Item)m_Tool ?? m_Deed)) { return; }
                 int number;
 
                 if (!CheckDeed(from))

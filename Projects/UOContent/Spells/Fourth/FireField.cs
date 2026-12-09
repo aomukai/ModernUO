@@ -148,7 +148,7 @@ public partial class FireFieldItem : Item
                 m.SendLocalizedMessage(501783); // You feel yourself resisting magical energy.
             }
 
-            AOS.Damage(m, _caster, damage, 0, 100, 0, 0, 0);
+            AOS.Damage(m, _caster, damage, false, 0, 100, 0, 0, 0, spellDamage: true);
             m.PlaySound(0x208);
 
             (m as BaseCreature)?.OnHarmfulSpell(_caster);
@@ -245,7 +245,7 @@ public partial class FireFieldItem : Item
                         m.SendLocalizedMessage(501783); // You feel yourself resisting magical energy.
                     }
 
-                    AOS.Damage(m, caster, damage, 0, 100, 0, 0, 0);
+                    AOS.Damage(m, caster, damage, false, 0, 100, 0, 0, 0, spellDamage: true);
                     m.PlaySound(0x208);
 
                     (m as BaseCreature)?.OnHarmfulSpell(caster);

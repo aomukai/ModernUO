@@ -64,6 +64,11 @@ public class ConfirmDemolishHouseGump : StaticGump<ConfirmDemolishHouseGump>
             return;
         }
 
+        if (HousingContentHooks.DemolitionRequested?.Invoke(from, _house) == true)
+        {
+            return;
+        }
+
         if (_house.MovingCrate != null || _house.InternalizedVendors.Count > 0)
         {
             return;

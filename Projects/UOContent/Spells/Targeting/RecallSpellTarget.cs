@@ -1,4 +1,5 @@
 using Server.Items;
+using Server.Mobiles;
 using Server.Multis;
 using Server.Network;
 using Server.Targeting;
@@ -31,6 +32,12 @@ public class RecallSpellTarget : Target
         }
         else if (o is Runebook runebook)
         {
+            if (ClassMapHooks.RunebookTravel != null)
+            {
+                from.SendMessage("Open the runebook and choose Travel.");
+                return;
+            }
+
             var e = runebook.Default;
 
             if (e == null)

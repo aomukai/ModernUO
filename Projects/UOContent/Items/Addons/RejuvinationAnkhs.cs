@@ -12,6 +12,11 @@ namespace Server.Items
 
         public override void OnDoubleClick(Mobile from)
         {
+            if (Ankhs.Interact(from, this))
+            {
+                return;
+            }
+
             if (from.BeginAction<RejuvinationAddonComponent>())
             {
                 from.FixedEffect(0x373A, 1, 16);
@@ -37,6 +42,8 @@ namespace Server.Items
                 Timer.StartTimer(TimeSpan.FromHours(2.0), () => ReleaseUseLock_Callback(from, random));
             }
         }
+
+        public override void OnDoubleClickDead(Mobile from) => Ankhs.Resurrect(from, this);
 
         public virtual void ReleaseUseLock_Callback(Mobile from, int random)
         {
@@ -66,6 +73,18 @@ namespace Server.Items
         public override void OnMovement(Mobile m, Point3D oldLocation)
         {
             base.OnMovement(m, oldLocation);
+
+            if (m.Player && !m.Alive)
+            {
+                foreach (var component in Components)
+                {
+                    if (m.InRange(component.Location, 1) && !Utility.InRange(component.Location, oldLocation, 1))
+                    {
+                        Ankhs.Resurrect(m, component);
+                        break;
+                    }
+                }
+            }
 
             if (m.Player && Utility.InRange(Location, m.Location, 3) &&
                 !Utility.InRange(Location, oldLocation, 3) && Core.Now >= m_NextMessage)

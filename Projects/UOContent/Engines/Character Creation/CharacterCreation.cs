@@ -160,6 +160,9 @@ public static partial class CharacterCreation
     [GeneratedEvent(nameof(CharacterCreatedEvent))]
     public static partial void CharacterCreatedEvent(CharacterCreatedEventArgs e);
 
+    public static event Action<CharacterCreatedEventArgs> Creating;
+    public static event Action<CharacterCreatedEventArgs> Created;
+
     private static void AddBackpack(this Mobile m)
     {
         var pack = m.Backpack;
@@ -199,6 +202,12 @@ public static partial class CharacterCreation
     [OnEvent(nameof(CharacterCreatedEvent))]
     private static void OnCharacterCreated(CharacterCreatedEventArgs args)
     {
+        Creating?.Invoke(args);
+        if (args.Rejected)
+        {
+            return;
+        }
+
         if (!ProfessionInfo.GetProfession(args.Profession, out var profession))
         {
             args.Profession = 0;
@@ -222,7 +231,7 @@ public static partial class CharacterCreation
         args.Mobile = newChar;
 
         newChar.Player = true;
-        newChar.AccessLevel = args.Account.AccessLevel;
+        newChar.AccessLevel = args.AccessLevelOverride ?? args.Account.AccessLevel;
         newChar.Female = args.Female;
         newChar.Hue = newChar.Race.ClipSkinHue(args.Hue & 0x3FFF) | 0x8000;
         newChar.Hunger = 20;
@@ -287,6 +296,8 @@ public static partial class CharacterCreation
 
         var city = GetStartLocation(args);
         newChar.MoveToWorld(city.Location, city.Map);
+
+        Created?.Invoke(args);
 
         logger.Information(
             "Login: {0}: New character being created (account={1}, character={2}, serial={3}, started.city={4}, started.location={5}, started.map={6})",

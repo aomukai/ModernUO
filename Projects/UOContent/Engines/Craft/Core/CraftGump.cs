@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Server.Gumps;
 using Server.Items;
+using Server.Mobiles;
 using Server.Network;
 
 namespace Server.Engines.Craft;
@@ -23,8 +26,22 @@ public class CraftGump : DynamicGump
     private readonly CraftPage _page;
     private readonly BaseTool _tool;
     private readonly TextDefinition _notice;
+    private readonly Dictionary<CraftItem, bool> _recipeMatches = new();
+    private readonly CraftMenuSection[] _sections;
+    private int _section = -1;
+    private const int SectionButton = 100000;
+    private const int EntryButton = 200000;
+    private bool _filterBySkill;
+    private bool _filterByMaterials;
 
     public override bool Singleton => true;
+    private bool UsesNativeEquipmentOptions => !TradeSkillHooks.Independent(_from);
+    private bool HasRecipeRows => _sections.Length == 0 || Groups.Count > 0;
+    private bool OffersRecipe(CraftItem item) => TradeSkillHooks.OffersRecipe(_from, item);
+    private List<CraftGroup> Groups =>
+        TradeSkillHooks.CatalogueGroups?.Invoke(_from, _craftSystem) ?? _craftSystem.CraftGroups;
+    private bool OffersSecondaryResources => _craftSystem.CraftSubRes2.Init && (UsesNativeEquipmentOptions
+        || Groups.Any(group => group.CraftItems.Any(item => item.UseSubRes2 && OffersRecipe(item))));
 
     public CraftGump(
         Mobile from, CraftSystem craftSystem, BaseTool tool, TextDefinition notice, CraftPage page = CraftPage.None
@@ -35,11 +52,15 @@ public class CraftGump : DynamicGump
         _tool = tool;
         _page = page;
         _notice = notice;
+        _sections = TradeSkillHooks.CatalogueSections?.Invoke(from, tool) ?? [];
     }
 
     protected override void BuildLayout(ref DynamicGumpBuilder builder)
     {
         var context = _craftSystem.GetContext(_from);
+        _filterBySkill = !UsesNativeEquipmentOptions && context?.FilterBySkill == true;
+        _filterByMaterials = !UsesNativeEquipmentOptions && context?.FilterByMaterials == true;
+        _recipeMatches.Clear();
 
         builder.AddPage();
 
@@ -68,11 +89,20 @@ public class CraftGump : DynamicGump
         builder.AddButton(15, 402, 4017, 4019, 0);
         builder.AddHtmlLocalized(50, 405, 150, 18, 1011441, LabelColor); // EXIT
 
-        builder.AddButton(270, 402, 4005, 4007, GetButtonID(6, 2));
-        builder.AddHtmlLocalized(305, 405, 150, 18, 1044013, LabelColor); // MAKE LAST
+        if (HasRecipeRows)
+        {
+            builder.AddButton(270, 402, 4005, 4007, GetButtonID(6, 2));
+            builder.AddHtmlLocalized(305, 405, 150, 18, 1044013, LabelColor); // MAKE LAST
+        }
+
+        if (!UsesNativeEquipmentOptions && HasRecipeRows)
+        {
+            AddFilter(ref builder, 362, 9, "Have skill", _filterBySkill);
+            AddFilter(ref builder, 382, 10, "Have materials", _filterByMaterials);
+        }
 
         // Mark option
-        if (_craftSystem.MarkOption)
+        if (_craftSystem.MarkOption && UsesNativeEquipmentOptions)
         {
             builder.AddButton(270, 362, 4005, 4007, GetButtonID(6, 6));
             builder.AddHtmlLocalized(
@@ -103,7 +133,7 @@ public class CraftGump : DynamicGump
         // ****************************************
 
         // Enhance option
-        if (_craftSystem.CanEnhance)
+        if (_craftSystem.CanEnhance && UsesNativeEquipmentOptions)
         {
             builder.AddButton(270, 382, 4005, 4007, GetButtonID(6, 8));
             builder.AddHtmlLocalized(305, 385, 150, 18, 1061001, LabelColor); // ENHANCE ITEM
@@ -111,6 +141,10 @@ public class CraftGump : DynamicGump
         // ****************************************
 
         _notice.AddHtmlText(ref builder, 170, 295, 350, 40, numberColor: LabelColor, stringColor: FontColor);
+        if (_filterBySkill && _notice == null)
+        {
+            builder.AddLabel(170, 302, LabelHue, "+ Can train this skill");
+        }
 
         // If the system has more than one resource
         if (_craftSystem.CraftSubRes.Init)
@@ -158,7 +192,7 @@ public class CraftGump : DynamicGump
         // ****************************************
 
         // For dragon scales
-        if (_craftSystem.CraftSubRes2.Init)
+        if (OffersSecondaryResources)
         {
             var nameString = _craftSystem.CraftSubRes2.Name.String;
             var nameNumber = _craftSystem.CraftSubRes2.Name.Number;
@@ -212,9 +246,98 @@ public class CraftGump : DynamicGump
         {
             CreateResList(ref builder, true, _from);
         }
-        else if (context?.LastGroupIndex > -1)
+        else if (_section >= 0 || Groups.Count == 0 && _sections.Length > 0 && _sections[0].Entries.Length > 0)
         {
-            CreateItemList(ref builder, context.LastGroupIndex);
+            if (_section < 0) _section = 0;
+            var entries = _sections[_section].Entries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                builder.AddButton(220, 60 + i * 20, 4005, 4007, EntryButton + i);
+                if (entries[i].Hint != null) builder.AddTooltip(1042971, entries[i].Hint);
+                builder.AddLabel(255, 63 + i * 20, LabelHue, entries[i].Label);
+                if (entries[i].Hint != null) builder.AddTooltip(1042971, entries[i].Hint);
+            }
+        }
+        else if (context != null)
+        {
+            var groups = Groups;
+            int group = context.LastGroupIndex;
+            if (!UsesNativeEquipmentOptions && group != 501
+                && (group < 0 || group >= groups.Count || !groups[group].CraftItems.Any(ShowsRecipe)))
+            {
+                group = context.LastGroupIndex = groups.FindIndex(entry => entry.CraftItems.Any(ShowsRecipe));
+            }
+
+            if (group >= 0 && (group < groups.Count || group == 501))
+            {
+                CreateItemList(ref builder, group);
+            }
+            else if (_filterBySkill || _filterByMaterials)
+            {
+                builder.AddLabel(230, 63, LabelHue, "No recipes match your filters.");
+            }
+        }
+    }
+
+    private static void AddFilter(ref DynamicGumpBuilder builder, int y, int index, string label, bool active)
+    {
+        int graphic = active ? 0xD3 : 0xD2;
+        builder.AddButton(275, y, graphic, graphic, GetButtonID(6, index));
+        builder.AddLabel(305, y, LabelHue, label);
+    }
+
+    private bool ShowsRecipe(CraftItem item)
+    {
+        if (!OffersRecipe(item))
+        {
+            return false;
+        }
+        if (!_filterBySkill && !_filterByMaterials)
+        {
+            return true;
+        }
+
+        if (_recipeMatches.TryGetValue(item, out bool matches))
+        {
+            return matches;
+        }
+
+        Type selected = SelectedResource(_from, _craftSystem, item);
+        matches = (!_filterBySkill || HasSkill(item, selected))
+            && (!_filterByMaterials || (TradeSkillHooks.CatalogueMaterials?.Invoke(_from, item, selected)
+                ?? item.HasMaterials(_from, _craftSystem, selected)));
+        _recipeMatches.Add(item, matches);
+        return matches;
+    }
+
+    private bool HasSkill(CraftItem item, Type selected)
+    {
+        var details = TradeSkillHooks.CatalogueDetails?.Invoke(_from, _craftSystem, item, selected);
+        return details != null
+            ? !details.NeedsRecipe && details.SuccessChance > 0
+            : (item.Recipe == null || _from is PlayerMobile player && player.HasRecipe(item.Recipe))
+                && item.MeetsMaterialSkill(_from, _craftSystem, selected)
+                && item.GetSuccessChance(_from, selected, _craftSystem, false, out _) > 0;
+    }
+
+    private int RecipeNameX(ref DynamicGumpBuilder builder, CraftItem item, int y)
+    {
+        if (_filterBySkill && item.Skills.Any(requirement => requirement.SkillToMake == _craftSystem.MainSkill
+            && _from.Skills[requirement.SkillToMake] is { Lock: SkillLock.Up } skill
+            && skill.Base < skill.Cap && skill.Value >= requirement.MinSkill && skill.Value < requirement.MaxSkill))
+        {
+            builder.AddLabel(255, y, 0x47E, "+");
+            return 268;
+        }
+        return 255;
+    }
+
+    internal static void RefreshFilters(Mobile from, CraftSystem system, BaseTool tool)
+    {
+        if (from.FindGump<CraftGump>() is { _page: CraftPage.None } menu && menu._craftSystem == system
+            && menu._tool == tool && (menu._filterBySkill || menu._filterByMaterials))
+        {
+            from.SendGump(new CraftGump(from, system, tool, menu._notice));
         }
     }
 
@@ -301,40 +424,47 @@ public class CraftGump : DynamicGump
 
         var items = context.Items;
 
-        if (items.Count > 0)
+        if (items.Any(ShowsRecipe))
         {
+            var visible = 0;
             for (var i = 0; i < items.Count; ++i)
             {
-                var index = i % 10;
-
                 var craftItem = items[i];
+                if (!ShowsRecipe(craftItem))
+                {
+                    continue;
+                }
+
+                var slot = visible++;
+                var index = slot % 10;
 
                 if (index == 0)
                 {
-                    if (i > 0)
+                    if (slot > 0)
                     {
-                        builder.AddButton(370, 260, 4005, 4007, 0, GumpButtonType.Page, i / 10 + 1);
+                        builder.AddButton(370, 260, 4005, 4007, 0, GumpButtonType.Page, slot / 10 + 1);
                         builder.AddHtmlLocalized(405, 263, 100, 18, 1044045, LabelColor); // NEXT PAGE
                     }
 
-                    builder.AddPage(i / 10 + 1);
+                    builder.AddPage(slot / 10 + 1);
 
-                    if (i > 0)
+                    if (slot > 0)
                     {
-                        builder.AddButton(220, 260, 4014, 4015, 0, GumpButtonType.Page, i / 10);
+                        builder.AddButton(220, 260, 4014, 4015, 0, GumpButtonType.Page, slot / 10);
                         builder.AddHtmlLocalized(255, 263, 100, 18, 1044044, LabelColor); // PREV PAGE
                     }
                 }
 
                 builder.AddButton(220, 60 + index * 20, 4005, 4007, GetButtonID(3, i));
+                int nameX = RecipeNameX(ref builder, craftItem, 63 + index * 20);
 
                 if (craftItem.NameNumber > 0)
                 {
-                    builder.AddHtmlLocalized(255, 63 + index * 20, 220, 18, craftItem.NameNumber, LabelColor);
+                    builder.AddHtmlLocalized(nameX, 63 + index * 20, 475 - nameX, 18, craftItem.NameNumber, LabelColor);
                 }
                 else
                 {
-                    builder.AddLabel(255, 63 + index * 20, LabelHue, craftItem.NameString);
+                    builder.AddLabel(nameX, 63 + index * 20, LabelHue, craftItem.NameString);
                 }
 
                 builder.AddButton(480, 60 + index * 20, 4011, 4012, GetButtonID(4, i));
@@ -342,7 +472,14 @@ public class CraftGump : DynamicGump
         }
         else
         {
-            builder.AddHtmlLocalized(230, 62, 200, 22, 1044165, LabelColor); // You haven't made anything yet.
+            if (_filterBySkill || _filterByMaterials)
+            {
+                builder.AddLabel(230, 63, LabelHue, "No recent recipes match your filters.");
+            }
+            else
+            {
+                builder.AddHtmlLocalized(230, 62, 200, 22, 1044165, LabelColor); // You haven't made anything yet.
+            }
         }
     }
 
@@ -354,41 +491,48 @@ public class CraftGump : DynamicGump
             return;
         }
 
-        var craftGroup = _craftSystem.CraftGroups[selectedGroup];
+        var craftGroup = Groups[selectedGroup];
         var craftItemCol = craftGroup.CraftItems;
 
+        var visible = 0;
         for (var i = 0; i < craftItemCol.Count; ++i)
         {
-            var index = i % 10;
-
             var craftItem = craftItemCol[i];
+            if (!ShowsRecipe(craftItem))
+            {
+                continue;
+            }
+
+            var slot = visible++;
+            var index = slot % 10;
 
             if (index == 0)
             {
-                if (i > 0)
+                if (slot > 0)
                 {
-                    builder.AddButton(370, 260, 4005, 4007, 0, GumpButtonType.Page, i / 10 + 1);
+                    builder.AddButton(370, 260, 4005, 4007, 0, GumpButtonType.Page, slot / 10 + 1);
                     builder.AddHtmlLocalized(405, 263, 100, 18, 1044045, LabelColor); // NEXT PAGE
                 }
 
-                builder.AddPage(i / 10 + 1);
+                builder.AddPage(slot / 10 + 1);
 
-                if (i > 0)
+                if (slot > 0)
                 {
-                    builder.AddButton(220, 260, 4014, 4015, 0, GumpButtonType.Page, i / 10);
+                    builder.AddButton(220, 260, 4014, 4015, 0, GumpButtonType.Page, slot / 10);
                     builder.AddHtmlLocalized(255, 263, 100, 18, 1044044, LabelColor); // PREV PAGE
                 }
             }
 
             builder.AddButton(220, 60 + index * 20, 4005, 4007, GetButtonID(1, i));
+            int nameX = RecipeNameX(ref builder, craftItem, 63 + index * 20);
 
             if (craftItem.NameNumber > 0)
             {
-                builder.AddHtmlLocalized(255, 63 + index * 20, 220, 18, craftItem.NameNumber, LabelColor);
+                builder.AddHtmlLocalized(nameX, 63 + index * 20, 475 - nameX, 18, craftItem.NameNumber, LabelColor);
             }
             else
             {
-                builder.AddLabel(255, 63 + index * 20, LabelHue, craftItem.NameString);
+                builder.AddLabel(nameX, 63 + index * 20, LabelHue, craftItem.NameString);
             }
 
             builder.AddButton(480, 60 + index * 20, 4011, 4012, GetButtonID(2, i));
@@ -397,25 +541,48 @@ public class CraftGump : DynamicGump
 
     public void CreateGroupList(ref DynamicGumpBuilder builder)
     {
-        var craftGroupCol = _craftSystem.CraftGroups;
+        var craftGroupCol = Groups;
 
-        builder.AddButton(15, 60, 4005, 4007, GetButtonID(6, 3));
-        builder.AddHtmlLocalized(50, 63, 150, 18, 1044014, LabelColor); // LAST TEN
+        var y = 60;
+        if (HasRecipeRows)
+        {
+            builder.AddButton(15, y, 4005, 4007, GetButtonID(6, 3));
+            builder.AddHtmlLocalized(50, y + 3, 150, 18, 1044014, LabelColor); // LAST TEN
+            y += 20;
+        }
+        var visible = Enumerable.Range(0, craftGroupCol.Count)
+            .Where(i => craftGroupCol[i].CraftItems.Any(ShowsRecipe)).ToArray();
+        int rows = UsesNativeEquipmentOptions ? Math.Max(1, visible.Length) : (280 - y) / 20 - _sections.Length;
+        int selected = _craftSystem.GetContext(_from)?.LastGroupIndex ?? -1;
+        int start = Math.Max(0, Array.IndexOf(visible, selected)) / rows * rows;
+        if (start > 0)
+            builder.AddButton(146, 60, 4014, 4015, GetButtonID(0, visible[start - rows]));
+        if (start + rows < visible.Length)
+            builder.AddButton(175, 60, 4005, 4007, GetButtonID(0, visible[start + rows]));
 
-        for (var i = 0; i < craftGroupCol.Count; i++)
+        foreach (int i in visible.Skip(start).Take(rows))
         {
             var craftGroup = craftGroupCol[i];
-
-            builder.AddButton(15, 80 + i * 20, 4005, 4007, GetButtonID(0, i));
+            builder.AddButton(15, y, 4005, 4007, GetButtonID(0, i));
 
             if (craftGroup.NameNumber > 0)
             {
-                builder.AddHtmlLocalized(50, 83 + i * 20, 150, 18, craftGroup.NameNumber, LabelColor);
+                builder.AddHtmlLocalized(50, y + 3, 150, 18, craftGroup.NameNumber, LabelColor);
             }
             else
             {
-                builder.AddLabel(50, 83 + i * 20, LabelHue, craftGroup.NameString);
+                builder.AddLabel(50, y + 3, LabelHue, craftGroup.NameString);
             }
+
+            y += 20;
+        }
+        // Anchor workshop categories so filtering or paging the recipes never moves them.
+        if (HasRecipeRows) y = 280 - _sections.Length * 20;
+        for (int i = 0; i < _sections.Length; i++)
+        {
+            builder.AddButton(15, y, 4005, 4007, SectionButton + i);
+            builder.AddLabel(50, y + 3, LabelHue, _sections[i].Name);
+            y += 20;
         }
     }
 
@@ -428,32 +595,37 @@ public class CraftGump : DynamicGump
 
     public static int GetButtonID(int type, int index) => 1 + type + index * 7;
 
-    public void CraftItem(CraftItem item)
+    internal static Type SelectedResource(Mobile from, CraftSystem system, CraftItem item)
     {
-        var num = _craftSystem.CanCraft(_from, _tool, item.ItemType);
+        var context = system.GetContext(from);
+        var resources = item.UseSubRes2 ? system.CraftSubRes2 : system.CraftSubRes;
+        int index = item.UseSubRes2 ? context?.LastResourceIndex2 ?? -1 : context?.LastResourceIndex ?? -1;
+        return index >= 0 && index < resources.Count ? resources.GetAt(index).ItemType : null;
+    }
 
+    public void CraftItem(CraftItem item) => MakeItem(_from, _craftSystem, _tool, item);
+
+    internal static void MakeItem(Mobile from, CraftSystem system, BaseTool tool, CraftItem item)
+    {
+        if (!TradeSkillHooks.OffersRecipe(from, item))
+        {
+            return;
+        }
+
+        Type resource = SelectedResource(from, system, item);
+        if (TradeSkillHooks.CatalogueCraft?.Invoke(from, system, item, tool, resource) == true)
+        {
+            return;
+        }
+
+        var num = system.CanCraft(from, tool, item.ItemType);
         if (num > 0)
         {
-            _from.SendGump(new CraftGump(_from, _craftSystem, _tool, num));
+            from.SendGump(new CraftGump(from, system, tool, num));
         }
         else
         {
-            Type type = null;
-
-            var context = _craftSystem.GetContext(_from);
-
-            if (context != null)
-            {
-                var res = item.UseSubRes2 ? _craftSystem.CraftSubRes2 : _craftSystem.CraftSubRes;
-                var resIndex = item.UseSubRes2 ? context.LastResourceIndex2 : context.LastResourceIndex;
-
-                if (resIndex >= 0 && resIndex < res.Count)
-                {
-                    type = res.GetAt(resIndex).ItemType;
-                }
-            }
-
-            _craftSystem.CreateItem(_from, item.ItemType, type, _tool, item);
+            system.CreateItem(from, item.ItemType, resource, tool, item);
         }
     }
 
@@ -464,11 +636,34 @@ public class CraftGump : DynamicGump
             return; // Canceled
         }
 
+        if (info.ButtonID >= EntryButton)
+        {
+            int entry = info.ButtonID - EntryButton;
+            if (_section >= 0 && entry < _sections[_section].Entries.Length)
+                _sections[_section].Entries[entry].Select();
+            return;
+        }
+        if (info.ButtonID >= SectionButton)
+        {
+            int section = info.ButtonID - SectionButton;
+            if (section < _sections.Length)
+            {
+                if (_sections[section].Open is { } open) open();
+                else
+                {
+                    var menu = new CraftGump(_from, _craftSystem, _tool, null);
+                    menu._section = Array.FindIndex(menu._sections, candidate => candidate.Name == _sections[section].Name);
+                    _from.SendGump(menu);
+                }
+            }
+            return;
+        }
+
         var buttonID = info.ButtonID - 1;
         var type = buttonID % 7;
         var index = buttonID / 7;
 
-        var groups = _craftSystem.CraftGroups;
+        var groups = Groups;
         var context = _craftSystem.GetContext(_from);
 
         switch (type)
@@ -480,7 +675,7 @@ public class CraftGump : DynamicGump
                         break;
                     }
 
-                    if (index >= 0 && index < groups.Count)
+                    if (index >= 0 && index < groups.Count && groups[index].CraftItems.Any(OffersRecipe))
                     {
                         context.LastGroupIndex = index;
                         _from.SendGump(new CraftGump(_from, _craftSystem, _tool, null));
@@ -522,7 +717,7 @@ public class CraftGump : DynamicGump
                     {
                         var group = groups[groupIndex];
 
-                        if (index >= 0 && index < group.CraftItems.Count)
+                        if (index >= 0 && index < group.CraftItems.Count && OffersRecipe(group.CraftItems[index]))
                         {
                             _from.SendGump(new CraftGumpItem(_from, _craftSystem, group.CraftItems[index], _tool));
                         }
@@ -555,7 +750,7 @@ public class CraftGump : DynamicGump
 
                     var lastTen = context.Items;
 
-                    if (index >= 0 && index < lastTen.Count)
+                    if (index >= 0 && index < lastTen.Count && OffersRecipe(lastTen[index]))
                     {
                         _from.SendGump(new CraftGumpItem(_from, _craftSystem, lastTen[index], _tool));
                     }
@@ -632,7 +827,7 @@ public class CraftGump : DynamicGump
                                     break;
                                 }
 
-                                var item = context.LastMade;
+                                var item = context.Items.FirstOrDefault(OffersRecipe);
 
                                 if (item != null)
                                 {
@@ -688,7 +883,7 @@ public class CraftGump : DynamicGump
                             }
                         case 6: // Toggle mark option
                             {
-                                if (context == null || !_craftSystem.MarkOption)
+                                if (context == null || !_craftSystem.MarkOption || !UsesNativeEquipmentOptions)
                                 {
                                     break;
                                 }
@@ -707,7 +902,7 @@ public class CraftGump : DynamicGump
                             }
                         case 7: // Resource selection 2
                             {
-                                if (_craftSystem.CraftSubRes2.Init)
+                                if (OffersSecondaryResources)
                                 {
                                     _from.SendGump(
                                         new CraftGump(_from, _craftSystem, _tool, null, CraftPage.PickResource2)
@@ -718,11 +913,30 @@ public class CraftGump : DynamicGump
                             }
                         case 8: // Enhance item
                             {
-                                if (_craftSystem.CanEnhance)
+                                if (_craftSystem.CanEnhance && UsesNativeEquipmentOptions)
                                 {
                                     Enhance.BeginTarget(_from, _craftSystem, _tool);
                                 }
 
+                                break;
+                            }
+                        case 9:
+                        case 10:
+                            {
+                                if (context == null || UsesNativeEquipmentOptions)
+                                {
+                                    break;
+                                }
+
+                                if (index == 9)
+                                {
+                                    context.FilterBySkill = !context.FilterBySkill;
+                                }
+                                else
+                                {
+                                    context.FilterByMaterials = !context.FilterByMaterials;
+                                }
+                                _from.SendGump(new CraftGump(_from, _craftSystem, _tool, null));
                                 break;
                             }
                     }

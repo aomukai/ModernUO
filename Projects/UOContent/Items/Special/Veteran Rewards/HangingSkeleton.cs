@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Network;
@@ -7,14 +6,9 @@ using Server.Targeting;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class HangingSkeleton : Item, IAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class HangingSkeleton : Item, IAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public HangingSkeleton(int itemID = 0x1596) : base(itemID)
     {
@@ -27,10 +21,7 @@ public partial class HangingSkeleton : Item, IAddon, IRewardItem
     public bool FacingSouth => ItemID is 0x1A03 or 0x1A05 or 0x1A09 or 0x1B1E or 0x1B7F;
 
     public Item Deed =>
-        new HangingSkeletonDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new HangingSkeletonDeed();
 
     public bool CouldFit(IPoint3D p, Map map)
     {
@@ -45,16 +36,6 @@ public partial class HangingSkeleton : Item, IAddon, IRewardItem
         }
 
         return BaseAddon.IsWall(p.X - 1, p.Y, p.Z, map); // west wall
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (Core.ML && _isRewardItem)
-        {
-            list.Add(1076220); // 4th Year Veteran Reward
-        }
     }
 
     public override void OnDoubleClick(Mobile from)
@@ -77,39 +58,24 @@ public partial class HangingSkeleton : Item, IAddon, IRewardItem
             from.SendLocalizedMessage(1049784);
         }
     }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class HangingSkeletonDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class HangingSkeletonDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public HangingSkeletonDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
     public override double DefaultWeight => 1.0;
     public override int LabelNumber => 1049772; // deed for a hanging skeleton decoration
 
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076220); // 4th Year Veteran Reward
-        }
-    }
-
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (!IsChildOf(from.Backpack))
         {
             from.SendLocalizedMessage(1042038); // You must have the object in your backpack to use it.
@@ -262,7 +228,6 @@ public partial class HangingSkeletonDeed : Item, IRewardItem
 
                 house.Addons.Add(banner);
 
-                banner.IsRewardItem = _deed.IsRewardItem;
                 banner.MoveToWorld(p3d, map);
 
                 _deed.Delete();
@@ -307,7 +272,10 @@ public partial class HangingSkeletonDeed : Item, IRewardItem
 
             public override void OnResponse(NetState sender, in RelayInfo info)
             {
-                if (_skeleton?.Deleted != false || _house == null || info.ButtonID == (int)Buttons.Cancel)
+                var from = sender.Mobile;
+                if (_skeleton?.Deleted != false || !_skeleton.IsChildOf(from.Backpack) ||
+                    _house?.IsOwner(from) != true || _house.Deleted || _house.Map != from.Map ||
+                    BaseHouse.FindHouseAt(from) != _house || info.ButtonID != (int)Buttons.East && info.ButtonID != (int)Buttons.South)
                 {
                     return;
                 }
@@ -327,7 +295,6 @@ public partial class HangingSkeletonDeed : Item, IRewardItem
                 {
                     _house.Addons.Add(banner);
 
-                    banner.IsRewardItem = _skeleton.IsRewardItem;
                     banner.MoveToWorld(_location, sender.Mobile.Map);
 
                     _skeleton.Delete();
@@ -341,5 +308,10 @@ public partial class HangingSkeletonDeed : Item, IRewardItem
                 East
             }
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }

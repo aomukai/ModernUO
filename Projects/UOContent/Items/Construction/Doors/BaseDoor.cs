@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ModernUO.Serialization;
+using Server.Mobiles;
 using Server.Targeting;
 using CalcMoves = Server.Movement.Movement;
 
@@ -321,9 +322,19 @@ public abstract partial class BaseDoor : Item, ILockable, ITelekinesisable
 
     public virtual bool UseLocks() => true;
 
+    private bool BlocksMountedTravel(Mobile from) =>
+        ClassMountHooks.BlockDoorTravel?.Invoke(from, this) ?? ClassMountHooks.BlockTravel?.Invoke(from) == true;
+
+    public override bool OnMoveOver(Mobile from) => !BlocksMountedTravel(from) && base.OnMoveOver(from);
+
     public virtual void Use(Mobile from)
     {
-        if (Locked && !_open && UseLocks())
+        if (BlocksMountedTravel(from))
+        {
+            return;
+        }
+
+        if (Locked && !_open && UseLocks() && ClassCombatHooks.BypassKey?.Invoke(from, this) != true)
         {
             if (from.AccessLevel >= AccessLevel.GameMaster)
             {

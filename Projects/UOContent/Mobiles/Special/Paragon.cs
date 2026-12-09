@@ -5,6 +5,7 @@ namespace Server.Mobiles;
 
 public static class Paragon
 {
+    public const int SpawnChance = 5;                    // Percent of eligible spawns
     public const double ChestChance = 0.10;               // Chance that a paragon will carry a paragon chest
     public const double ChocolateIngredientChance = 0.20; // Chance that a paragon will drop a chocolatiering ingredient
 
@@ -181,16 +182,7 @@ public static class Paragon
             return false;
         }
 
-        var fame = bc.Fame;
-
-        if (fame > 32000)
-        {
-            fame = 32000;
-        }
-
-        var chance = 1 / Math.Round(20.0 - fame / 3200.0);
-
-        return chance > Utility.RandomDouble();
+        return Utility.Random(100) < SpawnChance;
     }
 
     public static bool CheckArtifactChance(Mobile m, BaseCreature bc)

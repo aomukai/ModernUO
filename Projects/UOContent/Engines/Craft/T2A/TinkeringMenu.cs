@@ -30,7 +30,7 @@ public class TinkeringMenu : ItemListMenu
         typeof(ClockFrame), typeof(Axle), typeof(RollingPin)
     ];
 
-    private static readonly Type[] ToolTypes =
+    private static readonly Type[] NativeToolTypes =
     [
         typeof(SewingKit), typeof(TinkerTools),
         typeof(DrawKnife), typeof(Froe), typeof(Inshave), typeof(Scorp),
@@ -39,6 +39,19 @@ public class TinkeringMenu : ItemListMenu
         typeof(SmithHammer), typeof(SledgeHammer), typeof(Shovel),
         typeof(MortarPestle), typeof(Hatchet), typeof(Pickaxe), typeof(Lockpick)
     ];
+
+    private static Type[] ToolTypes
+    {
+        get
+        {
+            var extra = TradeSkillHooks.AdditionalTinkerTools?.Invoke();
+            if (extra == null || extra.Length == 0) { return NativeToolTypes; }
+            var types = new Type[NativeToolTypes.Length + extra.Length];
+            NativeToolTypes.CopyTo(types, 0);
+            extra.CopyTo(types, NativeToolTypes.Length);
+            return types;
+        }
+    }
 
     private static readonly Type[] PartTypes =
     [
@@ -117,7 +130,7 @@ public class TinkeringMenu : ItemListMenu
     };
 
     private TinkeringMenu(Mobile from, BaseTool tool, Category category, Type selectedResourceType)
-        : base(GetQuestion(category), BuildFilteredEntries(from, category))
+        : base(GetQuestion(category), BuildFilteredEntries(from, category), WorkshopMenuId)
     {
         _tool = tool;
         _category = category;

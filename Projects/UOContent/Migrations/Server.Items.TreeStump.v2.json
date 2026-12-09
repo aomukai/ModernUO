@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "type": "Server.Items.TreeStump",
+  "properties": [
+    {
+      "name": "Logs",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    },
+    {
+      "name": "LastChecked",
+      "type": "System.DateTime",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

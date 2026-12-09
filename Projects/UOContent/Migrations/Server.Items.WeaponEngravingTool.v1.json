@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "type": "Server.Items.WeaponEngravingTool",
+  "properties": [
+    {
+      "name": "UsesRemaining",
+      "type": "int",
+      "rule": "PrimitiveTypeMigrationRule",
+      "ruleArguments": [
+        ""
+      ]
+    }
+  ]
+}

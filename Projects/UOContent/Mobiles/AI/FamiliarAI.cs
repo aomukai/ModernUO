@@ -30,7 +30,7 @@ public class FamiliarAI : BaseAI
     private BaseFamiliar Familiar => (BaseFamiliar)Mobile;
 
     // Assist targets, and the familiar itself, stay within this of the caster.
-    public int LeashRange => Mobile.RangePerception;
+    public int LeashRange => Mobile.CombatPerception;
 
     public override bool CanDetectHidden => false;
 

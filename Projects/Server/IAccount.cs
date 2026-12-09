@@ -1,4 +1,5 @@
 using System;
+using Server.Items;
 
 namespace Server.Accounting;
 
@@ -28,9 +29,11 @@ public static class AccountGold
     /// </summary>
     public static bool ConvertOnTrade { get; private set; }
 
+    public static Action<IAccount, Container> ConvertBankContents { get; set; }
+
     public static void Configure()
     {
-        Enabled = ServerConfiguration.GetSetting("accountGold.enable", Core.TOL);
+        Enabled = ServerConfiguration.GetSetting("accountGold.enable", true);
         ConvertOnBank = ServerConfiguration.GetSetting("accountGold.convertOnBank", true);
         ConvertOnTrade = ServerConfiguration.GetSetting("accountGold.convertOnTrade", false);
     }

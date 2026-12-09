@@ -23,7 +23,6 @@ public class ReportMurdererGump : StaticGump<ReportMurdererGump>
     public static void OnPlayerDeathEvent(PlayerMobile m)
     {
         List<Mobile> killers = null;
-        HashSet<Mobile> toGive = null;
 
         // Guards won't take reports of the death of a thief!
         var notInThievesGuild = m.NpcGuild != NpcGuild.ThievesGuild;
@@ -42,30 +41,6 @@ public class ReportMurdererGump : StaticGump<ReportMurdererGump>
                 ai.CanReportMurder = false;
             }
 
-            if (ai.Attacker.Player && Core.Now - ai.LastCombatTime < TimeSpan.FromSeconds(30.0))
-            {
-                toGive ??= new HashSet<Mobile>();
-                toGive.Add(ai.Attacker);
-            }
-        }
-
-        foreach (var ai in m.Aggressed)
-        {
-            if (ai.Defender.Player && Core.Now - ai.LastCombatTime < TimeSpan.FromSeconds(30.0))
-            {
-                toGive ??= new HashSet<Mobile>();
-                toGive.Add(ai.Defender);
-            }
-        }
-
-        if (toGive?.Count > 0)
-        {
-            var (fameAward, _) = Titles.ComputeKillAwards(m, m.Map);
-
-            foreach (var g in toGive)
-            {
-                Titles.AwardFame(g, fameAward, false);
-            }
         }
 
         if (notInThievesGuild && killers?.Count > 0)

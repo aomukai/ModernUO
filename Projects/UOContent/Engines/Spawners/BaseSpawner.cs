@@ -289,6 +289,8 @@ public abstract partial class BaseSpawner : Item, ISpawner
     }
 
     public override string DefaultName => "Spawner";
+    public static Action<BaseSpawner, Mobile> ResidentSpawned { get; set; }
+
     public bool IsFull => Spawned?.Count >= _count;
     public bool IsEmpty => Spawned?.Count == 0;
 
@@ -1129,6 +1131,7 @@ public abstract partial class BaseSpawner : Item, ISpawner
 
                 m.Spawner = this;
                 m.OnAfterSpawn();
+                ResidentSpawned?.Invoke(this, m);
                 OnSpawned(entry, m);
             }
             else if (entity is Item item)

@@ -66,7 +66,7 @@ public class AlchemyMenu : ItemListMenu
     };
 
     private AlchemyMenu(Mobile from, BaseTool tool, Category category)
-        : base(GetQuestion(category), BuildFilteredEntries(from, category))
+        : base(GetQuestion(category), BuildFilteredEntries(from, category), WorkshopMenuId)
     {
         _tool = tool;
         _category = category;

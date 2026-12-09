@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using ModernUO.Serialization;
 using Server.Targeting;
 
@@ -6,13 +7,16 @@ namespace Server.Items;
 [SerializationGenerator(0, false)]
 public abstract partial class BaseClothMaterial : Item, IDyable
 {
+    [AfterDeserialization]
+    private void NormalizeMaterialWeight() => MaterialProcessHooks.Normalize?.Invoke(this);
+
     public BaseClothMaterial(int itemID, int amount = 1) : base(itemID)
     {
         Stackable = true;
         Amount = amount;
     }
 
-    public override double DefaultWeight => 1.0;
+    public override double DefaultWeight => MaterialProcessHooks.Weight?.Invoke(this) ?? 1.0;
 
     public bool Dye(Mobile from, DyeTub sender)
     {
@@ -64,6 +68,10 @@ public abstract partial class BaseClothMaterial : Item, IDyable
                 if (!m_Material.IsChildOf(from.Backpack))
                 {
                     from.SendLocalizedMessage(1042001); // That must be in your pack for you to use it.
+                }
+                else if (MaterialProcessHooks.Weave?.Invoke(from, m_Material, loom, targeted as Item) == true)
+                {
+                    return;
                 }
                 else if (loom.Phase < 4)
                 {

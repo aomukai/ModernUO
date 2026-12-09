@@ -23,6 +23,67 @@ public partial class Banker : BaseVendor
 
     public override NpcGuild NpcGuild => NpcGuild.MerchantsGuild;
 
+    public new static void Configure()
+    {
+        AccountGold.ConvertBankContents = ConvertBankContents;
+        EventSink.ServerStarted += () => Timer.DelayCall(MigrateBankBalances);
+    }
+
+    private static void MigrateBankBalances()
+    {
+        if (!AccountGold.Enabled || !AccountGold.ConvertOnBank)
+        {
+            return;
+        }
+
+        foreach (var account in Accounts.GetAccounts())
+        {
+            for (int slot = 0; slot < account.Length; slot++)
+            {
+                if (account[slot]?.FindBankNoCreate() is { } bank)
+                {
+                    ConvertBankContents(account, bank);
+                }
+            }
+        }
+    }
+
+    private static void ConvertBankContents(IAccount account, Container container)
+    {
+        using var deposits = PooledRefList<Item>.Create();
+        foreach (var gold in container.FindItemsByType<Gold>())
+        {
+            deposits.Add(gold);
+        }
+        foreach (var check in container.FindItemsByType<BankCheck>())
+        {
+            deposits.Add(check);
+        }
+
+        foreach (var item in deposits)
+        {
+            if (account.DepositGold(item is Gold gold ? gold.Amount : ((BankCheck)item).Worth))
+            {
+                item.Delete();
+            }
+        }
+    }
+
+    public static bool PayPurchase(Mobile buyer, int amount, out bool fromBank)
+    {
+        fromBank = false;
+        if (amount < 0)
+        {
+            return false;
+        }
+        if (amount == 0 || buyer.Backpack?.ConsumeTotal(typeof(Gold), amount) == true)
+        {
+            return true;
+        }
+
+        return fromBank = Withdraw(buyer, amount);
+    }
+
     public override void InitSBInfo()
     {
         m_SBInfos.Add(new SBBanker());
@@ -451,6 +512,13 @@ public partial class Banker : BaseVendor
 
     public override void OnSpeech(SpeechEventArgs e)
     {
+        if (!e.Handled && e.Speech.Trim().Equals("recover", StringComparison.OrdinalIgnoreCase)
+            && CorpseRecoveryHooks.Open != null && e.Mobile.InRange(Location, 3))
+        {
+            e.Handled = true;
+            CorpseRecoveryHooks.Open(e.Mobile, this);
+            return;
+        }
         if (!e.Handled && e.Mobile.InRange(Location, 12))
         {
             for (var i = 0; i < e.Keywords.Length; ++i)

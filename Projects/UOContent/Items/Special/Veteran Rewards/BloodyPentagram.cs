@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 
 namespace Server.Items;
 
@@ -14,14 +13,9 @@ public partial class BloodyPentagramComponent : AddonComponent
     public override int LabelNumber => 1080279; // Bloody Pentagram
 }
 
-[SerializationGenerator(0)]
-public partial class BloodyPentagramAddon : BaseAddon, IRewardItem
+[SerializationGenerator(1)]
+public partial class BloodyPentagramAddon : BaseAddon
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public BloodyPentagramAddon()
     {
@@ -67,48 +61,27 @@ public partial class BloodyPentagramAddon : BaseAddon, IRewardItem
     }
 
     public override BaseAddonDeed Deed =>
-        new BloodyPentagramDeed
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new BloodyPentagramDeed();
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
+    }
 }
 
-[SerializationGenerator(0)]
-public partial class BloodyPentagramDeed : BaseAddonDeed, IRewardItem
+[SerializationGenerator(1)]
+public partial class BloodyPentagramDeed : BaseAddonDeed
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public BloodyPentagramDeed() => LootType = LootType.Blessed;
 
     public override int LabelNumber => 1080384; // Bloody Pentagram
 
     public override BaseAddon Addon =>
-        new BloodyPentagramAddon
-        {
-            IsRewardItem = _isRewardItem
-        };
+        new BloodyPentagramAddon();
 
-    public override void OnDoubleClick(Mobile from)
+    private void MigrateFrom(V0Content content)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
-        base.OnDoubleClick(from);
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076221); // 5th Year Veteran Reward
-        }
+        // The previous version stored only the retired item flag.
     }
 }

@@ -15,7 +15,7 @@ public class HouseRegion : BaseRegion
 
     private bool m_Recursion;
 
-    public HouseRegion(BaseHouse house) : base(null, house.Map, HousePriority, GetArea(house))
+    public HouseRegion(BaseHouse house) : base(null, house.Map, house.HouseRegionParent, HousePriority, GetArea(house))
     {
         House = house;
 
@@ -35,7 +35,7 @@ public class HouseRegion : BaseRegion
     {
         var house = BaseHouse.FindHouseAt(pm);
 
-        if (house?.Public == false && !house.IsFriend(pm))
+        if (house?.IsPrivateAt(pm.Location) == true && !house.HasAccess(pm))
         {
             pm.Location = house.BanLocation;
         }
@@ -103,7 +103,7 @@ public class HouseRegion : BaseRegion
                     m.SendLocalizedMessage(501284); // You may not enter.
                 }
             }
-            else if (House.IsAosRules && !House.Public && !House.HasAccess(m) && House.IsInside(m))
+            else if (House.IsPrivateAt(m.Location) && !House.HasAccess(m))
             {
                 m.Location = House.BanLocation;
 
@@ -152,7 +152,7 @@ public class HouseRegion : BaseRegion
             }
 
             // Untamed creatures cannot enter private houses
-            if (House.IsAosRules && !House.Public && bc?.Controlled == false)
+            if (House.IsPrivateAt(newLocation) && bc?.Controlled == false)
             {
                 return false;
             }
@@ -169,7 +169,7 @@ public class HouseRegion : BaseRegion
                 return false;
             }
 
-            if (House.IsAosRules && !House.Public && !House.HasAccess(from) && House.IsInside(newLocation, 16))
+            if (House.IsPrivateAt(newLocation) && !House.HasAccess(from))
             {
                 if (!Core.SE)
                 {

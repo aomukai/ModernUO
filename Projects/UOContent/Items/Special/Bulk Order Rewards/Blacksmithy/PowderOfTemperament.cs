@@ -50,6 +50,11 @@ public partial class PowderOfTemperament : Item, IUsesRemaining
 
     public override void OnDoubleClick(Mobile from)
     {
+        if (ClassGearHooks.FortifyUsed?.Invoke(from, this) == true)
+        {
+            return;
+        }
+
         if (IsChildOf(from.Backpack))
         {
             from.Target = new InternalTarget(this);

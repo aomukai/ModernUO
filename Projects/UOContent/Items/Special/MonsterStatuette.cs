@@ -1,5 +1,4 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 
@@ -128,18 +127,13 @@ public class MonsterStatuetteInfo
     }
 }
 
-[SerializationGenerator(0, false)]
-public partial class MonsterStatuette : Item, IRewardItem, IGumpToggleItem
+[SerializationGenerator(1, false)]
+public partial class MonsterStatuette : Item, IGumpToggleItem
 {
     [InvalidateProperties]
     [SerializableField(1)]
     [SerializedCommandProperty(AccessLevel.GameMaster)]
     private bool _turnedOn;
-
-    [InvalidateProperties]
-    [SerializableField(2)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
 
     [Constructible]
     public MonsterStatuette(MonsterStatuetteType type = MonsterStatuetteType.Crocodile) : base(
@@ -195,17 +189,9 @@ public partial class MonsterStatuette : Item, IRewardItem, IGumpToggleItem
         base.OnMovement(m, oldLocation);
     }
 
-    private static readonly object[] _typeArgs = new object[1];
-
     public override void GetProperties(IPropertyList list)
     {
         base.GetProperties(list);
-
-        if (Core.ML && IsRewardItem)
-        {
-            _typeArgs[0] = _type;
-            list.Add(RewardSystem.GetRewardYearLabel(this, _typeArgs)); // X Year Veteran Reward
-        }
 
         if (_turnedOn)
         {
@@ -234,5 +220,11 @@ public partial class MonsterStatuette : Item, IRewardItem, IGumpToggleItem
         {
             from.SendGump(new TurnOnGump(this));
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        _type = content.Type;
+        _turnedOn = content.TurnedOn;
     }
 }

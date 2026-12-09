@@ -23,6 +23,13 @@ public class MonsterAbilityGroup : MonsterAbility
 
     public override MonsterAbilityTrigger AbilityTrigger => _triggers;
 
+    public MonsterAbility[] MembersForSnapshot()
+    {
+        var result = new MonsterAbility[_weightedAbilities.Length];
+        for (var i = 0; i < result.Length; i++) { result[i] = _weightedAbilities[i].Value; }
+        return result;
+    }
+
     public bool HasAbility(MonsterAbility ability)
     {
         for (var i = 0; i < _weightedAbilities.Length; i++)

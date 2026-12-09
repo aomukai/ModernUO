@@ -282,6 +282,7 @@ namespace Server.Multis
         public virtual bool IsAosRules => Core.AOS;
 
         public virtual bool IsActive => true;
+        public virtual bool KeepUnowned => false;
 
         public bool HasPersonalVendors
         {
@@ -349,6 +350,7 @@ namespace Server.Multis
                     return;
                 }
 
+                var previousOwner = m_Owner;
                 if (m_Owner != null)
                 {
                     if (m_Table.TryGetValue(m_Owner, out var list) && list.Remove(this) && list.Count == 0)
@@ -373,6 +375,7 @@ namespace Server.Multis
                 }
 
                 Sign?.InvalidateProperties();
+                HousingContentHooks.OwnershipChanged?.Invoke(this, previousOwner);
             }
         }
 
@@ -437,6 +440,7 @@ namespace Server.Multis
         public int MaxLockDowns { get; set; }
 
         public Region Region => m_Region;
+        public virtual Region HouseRegionParent => null;
         public List<Mobile> CoOwners { get; set; }
 
         public List<Mobile> Friends { get; set; }
@@ -1438,6 +1442,12 @@ namespace Server.Multis
                 return null;
             }
 
+            var regionalHouse = Region.Find(loc, map).GetRegion<HouseRegion>()?.House;
+            if (regionalHouse?.IsInside(loc, height) == true)
+            {
+                return regionalHouse;
+            }
+
             foreach (var house in map.GetMultisInSector<BaseHouse>(loc))
             {
                 if (house.IsInside(loc, height))
@@ -1509,6 +1519,8 @@ namespace Server.Multis
                 Dices or RecallRune or TreasureMap or Clock or
                 BaseInstrument or Dyes or VendorRentalContract or RewardBrazier;
         }
+
+        public virtual bool IsPrivateAt(Point3D p) => !Public && IsInside(p, 16);
 
         public virtual bool IsInside(Point3D p, int height)
         {
@@ -2284,6 +2296,10 @@ namespace Server.Multis
             {
                 from.SendLocalizedMessage(1005330); // You cannot transfer a house to yourself, silly.
             }
+            else if (!HousingContentHooks.CanAcquire(to))
+            {
+                return;
+            }
             else if (HasAccountHouse(to))
             {
                 from.SendLocalizedMessage(501388); // You cannot transfer ownership to another house owner or co-owner!
@@ -2356,6 +2372,10 @@ namespace Server.Multis
             else if (transferor == transferee)
             {
                 transferor.SendLocalizedMessage(1005330); // You cannot transfer a house to yourself, silly.
+            }
+            else if (!HousingContentHooks.CanAcquire(transferee))
+            {
+                return;
             }
             else if (HasAccountHouse(transferee))
             {
@@ -2536,7 +2556,7 @@ namespace Server.Multis
             };
         }
 
-        public void ReleaseSecure(Mobile m, Item item)
+        public virtual void ReleaseSecure(Mobile m, Item item)
         {
             if (Secures == null || !IsOwner(m) || item is StrongBox || !IsActive)
             {
@@ -3255,7 +3275,7 @@ namespace Server.Multis
                     Timer.StartTimer(RestoreRelocatedEntities);
                 }
 
-                if (m_Owner == null && Friends.Count == 0 && CoOwners.Count == 0)
+                if (!KeepUnowned && m_Owner == null && Friends.Count == 0 && CoOwners.Count == 0)
                 {
                     Timer.StartTimer(TimeSpan.FromSeconds(10.0), Delete);
                 }
@@ -3558,11 +3578,11 @@ namespace Server.Multis
 
         public bool IsOwner(Mobile m) =>
             m != null && (m == m_Owner || m.AccessLevel >= AccessLevel.GameMaster ||
-                          IsAosRules && AccountHandler.CheckAccount(m, m_Owner));
+                          (IsAosRules || HousingContentHooks.AccountOwners) && AccountHandler.CheckAccount(m, m_Owner));
 
         public bool IsCoOwner(Mobile m) =>
             m != null && CoOwners != null &&
-            (IsOwner(m) || CoOwners.Contains(m) || !IsAosRules && AccountHandler.CheckAccount(m, m_Owner));
+            (IsOwner(m) || CoOwners.Contains(m) || !(IsAosRules || HousingContentHooks.AccountOwners) && AccountHandler.CheckAccount(m, m_Owner));
 
         public bool IsGuildMember(Mobile m) => m != null && Owner?.Guild != null && m.Guild == Owner.Guild;
 
@@ -3796,7 +3816,7 @@ namespace Server.Multis
                     return false;
                 }
 
-                if (HasAccountHouse(to))
+                if (!HousingContentHooks.CanAcquire(to) || HasAccountHouse(to))
                 {
                     from.SendLocalizedMessage(501388); // You cannot transfer ownership to another house owner or co-owner!
                     return false;
@@ -3819,7 +3839,7 @@ namespace Server.Multis
                     return;
                 }
 
-                if (!accepted)
+                if (!accepted || !HousingContentHooks.CanAcquire(to) || HasAccountHouse(to))
                 {
                     return;
                 }
@@ -3837,6 +3857,7 @@ namespace Server.Multis
                 _house.Bans.Clear();
                 _house.Friends.Clear();
                 _house.CoOwners.Clear();
+                _house.Access.Clear();
                 _house.ChangeLocks(to);
                 _house.LastTraded = Core.Now;
             }

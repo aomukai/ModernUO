@@ -1,4 +1,5 @@
 using System;
+using Server.Mobiles;
 
 namespace Server.Misc;
 
@@ -17,7 +18,11 @@ public static class RenameRequests
         {
             // Pet ~1_OLDPETNAME~ renamed to ~2_NEWPETNAME~.
             from.SendLocalizedMessage(1072623, $"{targ.Name}\t{span}");
+            if (span.SequenceEqual(targ.Name.AsSpan()))
+                return;
             targ.Name = span.ToString();
+            if (targ is BaseCreature creature)
+                ClassMountHooks.Renamed?.Invoke(creature, from);
         }
         else if (span.IndexOfAny(ProfanityProtection.DisallowedSearchValues) != -1)
         {

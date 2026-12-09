@@ -44,6 +44,11 @@ public partial class SalvageBag : Bag
 
     private bool Resmelt(Mobile from, Item item, CraftResource resource)
     {
+        if (!ClassEconomyHooks.AllowLegacySalvage(from, item))
+        {
+            return false;
+        }
+
         try
         {
             if (CraftResources.GetType(resource) != CraftResourceType.Metal)

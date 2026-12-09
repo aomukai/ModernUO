@@ -90,6 +90,26 @@ public partial class BankBox : Container
         (from == Owner && Opened || from.AccessLevel >= AccessLevel.GameMaster) &&
         base.OnDragDropInto(from, item, p);
 
+    public override void OnItemAdded(Item item)
+    {
+        base.OnItemAdded(item);
+        ConvertContainer(item);
+    }
+
+    public override void OnSubItemAdded(Item item)
+    {
+        base.OnSubItemAdded(item);
+        ConvertContainer(item);
+    }
+
+    private void ConvertContainer(Item item)
+    {
+        if (item is Container container && AccountGold.Enabled && AccountGold.ConvertOnBank && Owner?.Account is { } account)
+        {
+            AccountGold.ConvertBankContents?.Invoke(account, container);
+        }
+    }
+
     public override bool CheckHold(Mobile m, Item item, bool message, bool checkItems, int plusItems, int plusWeight)
     {
         // This is a horrible hack.

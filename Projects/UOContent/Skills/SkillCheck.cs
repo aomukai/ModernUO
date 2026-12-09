@@ -1,3 +1,4 @@
+using Server.Engines.Craft;
 using System;
 using System.Runtime.CompilerServices;
 using Server.Factions;
@@ -105,6 +106,9 @@ public static class SkillCheck
         return CheckSkill(from, skill, loc, chance);
     }
 
+    private static bool ClassAllowsGain(Mobile from, Skill skill) =>
+        from is not PlayerMobile player || ClassCombatHooks.SkillGainAllowed?.Invoke(player, skill.SkillName) != false;
+
     public static bool CheckSkill(Mobile from, Skill skill, object amObj, double chance)
     {
         if (from.Skills.Cap == 0)
@@ -115,7 +119,7 @@ public static class SkillCheck
         var success = chance >= Utility.RandomDouble();
 
         var region = from.Region;
-        if (from.Alive && region.AllowGain(from, skill, amObj))
+        if (from.Alive && ClassAllowsGain(from, skill) && region.AllowGain(from, skill, amObj))
         {
             if (skill.Base < 10.0) // Gain regardless of the AllowGain check
             {
@@ -123,7 +127,7 @@ public static class SkillCheck
             }
             else if (AllowGain(from, skill, amObj))
             {
-                var gc = (double)(from.Skills.Cap - from.Skills.Total) / from.Skills.Cap;
+                var gc = TradeSkillHooks.Independent(from) ? 1.0 : (double)(from.Skills.Cap - from.Skills.Total) / from.Skills.Cap;
                 gc += (skill.Cap - skill.Base) / skill.Cap;
                 gc /= 2;
 
@@ -235,7 +239,7 @@ public static class SkillCheck
 
     public static void Gain(Mobile from, Skill skill)
     {
-        if (from is BaseCreature { IsDeadPet: true })
+        if (!ClassAllowsGain(from, skill) || from is BaseCreature { IsDeadPet: true })
         {
             return;
         }
@@ -256,7 +260,7 @@ public static class SkillCheck
 
             var skills = from.Skills;
 
-            if (from.Player && skills.Total / (double)skills.Cap >= Utility.RandomDouble())
+            if (from.Player && !TradeSkillHooks.Independent(from) && skills.Total / (double)skills.Cap >= Utility.RandomDouble())
             {
                 for (var i = 0; i < skills.Length; ++i)
                 {
@@ -275,9 +279,10 @@ public static class SkillCheck
                 toGain *= Utility.RandomMinMax(2, 5);
             }
 
-            if (!from.Player || skills.Total < skills.Cap)
+            if (TradeSkillHooks.Independent(from) || !from.Player || skills.Total < skills.Cap)
             {
-                skill.BaseFixedPoint = Math.Min(skill.BaseFixedPoint + toGain, skill.CapFixedPoint);
+                skill.BaseFixedPoint = Math.Min(skill.BaseFixedPoint + toGain,
+                    Math.Min(skill.CapFixedPoint, MaterialProcessHooks.GainCap?.Invoke(from, skill.SkillName) ?? skill.CapFixedPoint));
             }
         }
 
@@ -443,6 +448,10 @@ public static class SkillCheck
 
     public static void GainStat(Mobile from, Stat stat)
     {
+        if (from is PlayerMobile player && ClassCombatHooks.Enabled?.Invoke(player) == true)
+        {
+            return;
+        }
         switch (stat)
         {
             case Stat.Str:

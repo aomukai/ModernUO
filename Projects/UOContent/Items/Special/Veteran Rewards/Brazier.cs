@@ -1,22 +1,16 @@
 using ModernUO.Serialization;
-using Server.Engines.VeteranRewards;
 using Server.Gumps;
 using Server.Multis;
 using Server.Network;
 
 namespace Server.Items;
 
-[SerializationGenerator(0)]
-public partial class RewardBrazier : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class RewardBrazier : Item
 {
     private static readonly int[] _art = { 0x19AA, 0x19BB };
 
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
-    [SerializableField(1, getter: "private", setter: "private")]
+    [SerializableField(0, getter: "private", setter: "private")]
     private Item _fire;
 
     [Constructible]
@@ -93,25 +87,15 @@ public partial class RewardBrazier : Item, IRewardItem
         _fire?.MoveToWorld(new Point3D(X, Y, Z + ItemData.Height), Map);
     }
 
-    public override void GetProperties(IPropertyList list)
+    private void MigrateFrom(V0Content content)
     {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076222); // 6th Year Veteran Reward
-        }
+        _fire = content.Fire;
     }
 }
 
-[SerializationGenerator(0)]
-public partial class RewardBrazierDeed : Item, IRewardItem
+[SerializationGenerator(1)]
+public partial class RewardBrazierDeed : Item
 {
-    [InvalidateProperties]
-    [SerializableField(0)]
-    [SerializedCommandProperty(AccessLevel.GameMaster)]
-    private bool _isRewardItem;
-
     [Constructible]
     public RewardBrazierDeed() : base(0x14F0) => LootType = LootType.Blessed;
 
@@ -121,11 +105,6 @@ public partial class RewardBrazierDeed : Item, IRewardItem
 
     public override void OnDoubleClick(Mobile from)
     {
-        if (_isRewardItem && !RewardSystem.CheckIsUsableBy(from, this))
-        {
-            return;
-        }
-
         if (!IsChildOf(from.Backpack))
         {
             from.SendLocalizedMessage(1042038); // You must have the object in your backpack to use it.
@@ -133,16 +112,6 @@ public partial class RewardBrazierDeed : Item, IRewardItem
         }
 
         BrazierGump.DisplayTo(from, this);
-    }
-
-    public override void GetProperties(IPropertyList list)
-    {
-        base.GetProperties(list);
-
-        if (_isRewardItem)
-        {
-            list.Add(1076222); // 6th Year Veteran Reward
-        }
     }
 
     private class BrazierGump : StaticGump<BrazierGump>
@@ -180,7 +149,7 @@ public partial class RewardBrazierDeed : Item, IRewardItem
 
         public override void OnResponse(NetState sender, in RelayInfo info)
         {
-            if (_brazier?.Deleted != false)
+            if (_brazier?.Deleted != false || !_brazier.IsChildOf(sender.Mobile.Backpack))
             {
                 return;
             }
@@ -192,7 +161,7 @@ public partial class RewardBrazierDeed : Item, IRewardItem
                 return;
             }
 
-            var brazier = new RewardBrazier(info.ButtonID) { IsRewardItem = _brazier.IsRewardItem };
+            var brazier = new RewardBrazier(info.ButtonID);
 
             if (!m.PlaceInBackpack(brazier))
             {
@@ -204,5 +173,10 @@ public partial class RewardBrazierDeed : Item, IRewardItem
                 _brazier.Delete();
             }
         }
+    }
+
+    private void MigrateFrom(V0Content content)
+    {
+        // The previous version stored only the retired item flag.
     }
 }
