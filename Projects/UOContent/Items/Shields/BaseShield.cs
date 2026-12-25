@@ -77,7 +77,7 @@ public partial class BaseShield : BaseArmor
 
     private void TryLowerDurability(int wear)
     {
-        if (wear <= 0 || MaxHitPoints <= 0)
+        if (ClassGearHooks.WearAllowed?.Invoke(this) == false || wear <= 0 || MaxHitPoints <= 0)
         {
             return;
         }

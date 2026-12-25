@@ -348,7 +348,7 @@ namespace Server.Mobiles
 
                 for (var i = 0; i < items.Count; ++i)
                 {
-                    if (items[i] is IDurability wearable && wearable.HitPoints >= 10 && Utility.RandomDouble() < 0.25)
+                    if (items[i] is IDurability wearable && ClassGearHooks.WearAllowed?.Invoke(items[i]) != false && wearable.HitPoints >= 10 && Utility.RandomDouble() < 0.25)
                     {
                         wearable.HitPoints -= wearable.HitPoints == 10 ? Utility.Random(1, 5) : 10;
                         damaged = true;
