@@ -750,7 +750,7 @@ public abstract partial class BaseAI
     }
 
     private bool IsInvalidControlTarget(Mobile target) => target?.Deleted != false || target.Map != Mobile.Map
-        || !target.Alive || target.IsDeadBondedPet || target.Hidden;
+        || !target.Alive || target.IsDeadBondedPet || (target.Hidden && Server.Mobile.StealthTracked?.Invoke(target) != true);
 
     private void HandleInvalidControlTarget()
     {

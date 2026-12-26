@@ -1790,6 +1790,10 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
 
     public static Func<Mobile, bool> StaminaRegenOverride { get; set; }
 
+    // Content hook: true for hidden actors that combat models keep tracking
+    // (registered NPC stealth). They stay target-visible; harm is refused until reveal.
+    public static Func<Mobile, bool> StealthTracked { get; set; }
+
     public static TimeSpan DefaultStamRate { get; set; }
 
     public static RegenRateHandler ManaRegenRateHandler { get; set; }
@@ -7219,7 +7223,7 @@ public partial class Mobile : IHued, IComparable<Mobile>, ISpawnable, IObjectPro
         }
 
         return this == m || m.m_Map == m_Map &&
-            (!m.Hidden || m_AccessLevel != AccessLevel.Player &&
+            (!m.Hidden || StealthTracked?.Invoke(m) == true || m_AccessLevel != AccessLevel.Player &&
                 (m_AccessLevel >= m.AccessLevel || m_AccessLevel >= AccessLevel.Administrator)) &&
             (m.Alive || Core.SE && Skills.SpiritSpeak.Value >= 100.0 || !Alive ||
              m_AccessLevel > AccessLevel.Player || m.Warmode);

@@ -26,6 +26,7 @@ public static class TradeSkillHooks
     public static Func<Mobile, CraftItem, bool> CatalogueAllows { get; set; }
     public static Func<Mobile, CraftSystem, List<CraftGroup>> CatalogueGroups { get; set; }
     public static Func<Mobile, CraftSystem, CraftItem, BaseTool, Type, bool> CatalogueCraft { get; set; }
+    public static Action<Mobile, CraftSystem, CraftItem, BaseTool, int>? CraftBulk { get; set; }
     public static Func<Mobile, CraftSystem, CraftItem, Type, CraftMenuDetails> CatalogueDetails { get; set; }
     public static Func<Mobile, CraftItem, Type, bool?> CatalogueMaterials { get; set; }
     public static Func<Mobile, CraftItem, CraftItem> CatalogueHistory { get; set; }

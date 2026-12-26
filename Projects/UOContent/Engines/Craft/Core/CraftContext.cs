@@ -31,6 +31,8 @@ namespace Server.Engines.Craft
         public bool DoNotColor { get; set; }
         public bool FilterBySkill { get; set; }
         public bool FilterByMaterials { get; set; }
+        // Search field state for the crafting menu; null or empty means search is inactive.
+        public string SearchQuery { get; set; }
 
         public CraftMarkOption MarkOption { get; set; }
 

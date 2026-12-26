@@ -60,6 +60,12 @@ namespace Server
                 return 0;
             }
 
+            // Stealth-tracked NPCs stay in combat models but cannot be harmed while hidden.
+            if (m is BaseCreature { Hidden: true } stealthTracked && Mobile.StealthTracked?.Invoke(stealthTracked) == true)
+            {
+                return 0;
+            }
+
             if (archer)
             {
                 ClassCombatHooks.SkillMissileHit?.Invoke(from, m, "arrow");

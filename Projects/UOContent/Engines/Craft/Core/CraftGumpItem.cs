@@ -11,6 +11,10 @@ public class CraftGumpItem : DynamicGump
 {
     private const int LabelHue = 0x480; // 0x384
     private const int RedLabelHue = 0x20;
+    private const int BulkHeight = 26;
+    private const int BulkCraftButton = 500000;
+    private const int BulkMaxButton = 600000;
+    private const int BulkCountEntry = 1;
 
     private const int LabelColor = 0x7FFF;
     private const int RedLabelColor = 0x6400;
@@ -44,7 +48,7 @@ public class CraftGumpItem : DynamicGump
         int footer = extraMaterials + (details?.Note != null ? 20 : 0);
 
         builder.AddPage();
-        builder.AddBackground(0, 0, 530, 417 + footer, 5054);
+        builder.AddBackground(0, 0, 530, 417 + footer + BulkHeight, 5054);
         builder.AddImageTiled(10, 10, 510, 22, 2624);
         builder.AddImageTiled(10, 37, 150, 148, 2624);
         builder.AddImageTiled(165, 37, 355, 90, 2624);
@@ -57,7 +61,8 @@ public class CraftGumpItem : DynamicGump
         builder.AddImageTiled(10, 360 + footer, 155, 22, 2624);
         builder.AddImageTiled(165, 302 + extraMaterials, 355, 80 + footer - extraMaterials, 2624);
         builder.AddImageTiled(10, 387 + footer, 510, 22, 2624);
-        builder.AddAlphaRegion(10, 10, 510, 399 + footer);
+        builder.AddImageTiled(10, 413 + footer, 510, 22, 2624);
+        builder.AddAlphaRegion(10, 10, 510, 399 + footer + BulkHeight);
 
         builder.AddHtmlLocalized(170, 40, 150, 20, 1044053, LabelColor); // ITEM
         builder.AddHtmlLocalized(10, 192, 150, 22, 1044054, LabelColor); // <CENTER>SKILLS</CENTER>
@@ -89,6 +94,13 @@ public class CraftGumpItem : DynamicGump
             builder.AddButton(270, 387 + footer, 4005, 4007, 1);
             builder.AddHtmlLocalized(305, 390 + footer, 150, 18, 1044151, LabelColor); // MAKE NOW
         }
+
+        builder.AddLabel(20, 416 + footer, LabelHue, "Count:");
+        builder.AddTextEntry(85, 414 + footer, 60, 18, LabelHue, BulkCountEntry, "");
+        builder.AddButton(270, 413 + footer, 4005, 4007, BulkCraftButton);
+        builder.AddLabel(305, 416 + footer, needsRecipe ? GreyLabelColor : LabelColor, "CRAFT");
+        builder.AddButton(380, 413 + footer, 4005, 4007, BulkMaxButton);
+        builder.AddLabel(415, 416 + footer, needsRecipe ? GreyLabelColor : LabelColor, "MAX");
 
         if (_craftItem.NameNumber > 0)
         {
@@ -327,6 +339,30 @@ public class CraftGumpItem : DynamicGump
         if (info.ButtonID == 0)
         {
             CraftItem.ShowCraftMenu(from, _craftSystem, _tool, null);
+        }
+        else if (info.ButtonID == BulkCraftButton)
+        {
+            var text = info.GetTextEntry(BulkCountEntry)?.Trim();
+
+            if (!int.TryParse(text, out var count))
+            {
+                return; // An empty or non-numeric count is ignored.
+            }
+
+            count = Math.Clamp(count, 1, 100);
+
+            if (TradeSkillHooks.CraftBulk != null)
+            {
+                TradeSkillHooks.CraftBulk(from, _craftSystem, _craftItem, _tool, count);
+            }
+            else
+            {
+                CraftGump.MakeItem(from, _craftSystem, _tool, _craftItem);
+            }
+        }
+        else if (info.ButtonID == BulkMaxButton)
+        {
+            TradeSkillHooks.CraftBulk?.Invoke(from, _craftSystem, _craftItem, _tool, int.MaxValue);
         }
         else if (info.ButtonID == 1)
         {

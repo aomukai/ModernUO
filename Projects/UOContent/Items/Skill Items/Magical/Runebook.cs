@@ -413,7 +413,7 @@ public partial class RunebookEntry
     [SaveFlag(nameof(ShouldSerializeDesc))]
     private string _description;
 
-    public bool ShouldSerializeDesc() => _house?.Deleted != false;
+    public bool ShouldSerializeDesc() => _house?.Deleted != false || !string.IsNullOrEmpty(_description);
 
     [SerializableField(4)]
     [SaveFlag(nameof(HasMountedTravel))]
